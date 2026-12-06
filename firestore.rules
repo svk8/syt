@@ -1,0 +1,835 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // 1. Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Connection test probe path (read-only single doc check)
+    match /test/connection {
+      allow get: if isSignedIn();
+      allow list, write: if false;
+    }
+
+    // --- Global Hardened Primitives ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isOwner(userId) {
+      return isVerifiedUser() && request.auth.uid == userId;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isStr(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isOptStr(data, field, maxLen) {
+      return !(field in data) || (data[field] is string && data[field].size() <= maxLen);
+    }
+
+    function isOptStrOrNull(data, field, maxLen) {
+      return !(field in data) || data[field] == null || (data[field] is string && data[field].size() <= maxLen);
+    }
+
+    function isOptBool(data, field) {
+      return !(field in data) || data[field] is bool;
+    }
+
+    function isBoundedStringList(lst, maxSize) {
+      return lst is list && lst.size() <= maxSize && (lst.size() == 0 || lst[0] is string);
+    }
+
+    function isBoundedMapList(lst, maxSize) {
+      return lst is list && lst.size() <= maxSize && (lst.size() == 0 || lst[0] is map);
+    }
+
+    function hasWorkspaceParent(userId) {
+      return exists(/databases/$(database)/documents/users/$(userId)) ||
+        existsAfter(/databases/$(database)/documents/users/$(userId));
+    }
+
+    function hasProjectRef(userId, projectId) {
+      return projectId == null || (
+        isValidId(projectId) && (
+          exists(/databases/$(database)/documents/users/$(userId)/projects/$(projectId)) ||
+          existsAfter(/databases/$(database)/documents/users/$(userId)/projects/$(projectId))
+        )
+      );
+    }
+
+    function hasCreateTimestamps(data) {
+      return data.createdAt == request.time && data.updatedAt == request.time;
+    }
+
+    function hasUpdateTimestamps(data) {
+      return data.createdAt == existing().createdAt &&
+        data.updatedAt == request.time &&
+        data.ownerId == existing().ownerId;
+    }
+
+    function isValidSource(src) {
+      return src in ['user', 'yougile', 'yougile_bedrin', 'google_calendar', 'voice_parsed', 'initial_context'];
+    }
+
+    function isValidVerification(v) {
+      return v in ['confirmed', 'hypothesis', 'needs_update', 'missing'];
+    }
+
+    function isValidDay(d) {
+      return d in ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'];
+    }
+
+    function isValidReminderPrefs(rp) {
+      return rp is map &&
+        rp.keys().hasAll(['enabled', 'meetingLeadMinutes', 'notifyNewBedrinTasks', 'notifyWeeklyReviewDay']) &&
+        rp.keys().hasOnly([
+          'enabled', 'meetingLeadMinutes', 'notifyNewBedrinTasks', 'notifyWeeklyReviewDay',
+          'notifyTaskDeadlines', 'notifyNextWeekPlan', 'notifyStaleWaiting', 'notifyMorningBriefing',
+          'morningBriefingTime', 'quietHoursEnabled', 'quietHoursStart', 'quietHoursEnd'
+        ]) &&
+        rp.enabled is bool &&
+        rp.notifyNewBedrinTasks is bool &&
+        rp.notifyWeeklyReviewDay is bool &&
+        isOptBool(rp, 'notifyTaskDeadlines') &&
+        isOptBool(rp, 'notifyNextWeekPlan') &&
+        isOptBool(rp, 'notifyStaleWaiting') &&
+        isOptBool(rp, 'notifyMorningBriefing') &&
+        isOptStr(rp, 'morningBriefingTime', 5) &&
+        isOptBool(rp, 'quietHoursEnabled') &&
+        isOptStr(rp, 'quietHoursStart', 5) &&
+        isOptStr(rp, 'quietHoursEnd', 5) &&
+        rp.meetingLeadMinutes is list &&
+        rp.meetingLeadMinutes.size() <= 10 &&
+        (rp.meetingLeadMinutes.size() == 0 || rp.meetingLeadMinutes[0] is number);
+    }
+
+    // --- Validation Blueprints ---
+    function isValidUserWorkspace(data, userId) {
+      return data.keys().hasAll([
+          'ownerId', 'reviewDay', 'workingDays', 'privateAmountsHidden',
+          'financeCurrencies', 'financeIncomeCategories', 'financeExpenseCategories',
+          'weeklyReviewWeekLabel', 'weeklyReviewNextWeekResults',
+          'weeklyReviewBedrinApprovedIds', 'seedInitialized', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerId', 'reviewDay', 'workingDays', 'privateAmountsHidden',
+          'financeCurrencies', 'financeIncomeCategories', 'financeExpenseCategories',
+          'weeklyReviewWeekLabel', 'weeklyReviewCompletedAt',
+          'weeklyReviewCurrentWeekResults', 'weeklyReviewNextWeekLabel', 'weeklyReviewPlanApprovedAt',
+          'weeklyReviewNextWeekResults', 'weeklyReviewBedrinApprovedIds',
+          'yougileConnected', 'yougileLastCheckedAt', 'yougileNote',
+          'gcalConnected', 'gcalLastCheckedAt', 'gcalNote',
+          'reminderPrefs', 'seedInitialized', 'createdAt', 'updatedAt'
+        ]) &&
+        data.ownerId == userId &&
+        isValidId(data.ownerId) &&
+        isValidDay(data.reviewDay) &&
+        isBoundedStringList(data.workingDays, 7) &&
+        data.privateAmountsHidden is bool &&
+        isBoundedStringList(data.financeCurrencies, 20) &&
+        isBoundedStringList(data.financeIncomeCategories, 40) &&
+        isBoundedStringList(data.financeExpenseCategories, 40) &&
+        isStr(data.weeklyReviewWeekLabel, 1, 80) &&
+        isOptStr(data, 'weeklyReviewCompletedAt', 40) &&
+        (!('weeklyReviewCurrentWeekResults' in data) || isBoundedStringList(data.weeklyReviewCurrentWeekResults, 10)) &&
+        isOptStr(data, 'weeklyReviewNextWeekLabel', 80) &&
+        isOptStr(data, 'weeklyReviewPlanApprovedAt', 40) &&
+        isBoundedStringList(data.weeklyReviewNextWeekResults, 10) &&
+        isBoundedStringList(data.weeklyReviewBedrinApprovedIds, 20) &&
+        isOptBool(data, 'yougileConnected') &&
+        isOptStr(data, 'yougileLastCheckedAt', 40) &&
+        isOptStr(data, 'yougileNote', 400) &&
+        isOptBool(data, 'gcalConnected') &&
+        isOptStr(data, 'gcalLastCheckedAt', 40) &&
+        isOptStr(data, 'gcalNote', 400) &&
+        (!('reminderPrefs' in data) || isValidReminderPrefs(data.reminderPrefs)) &&
+        data.seedInitialized is bool;
+    }
+
+    function isValidPrivateProfile(data, userId) {
+      return data.keys().hasAll(['ownerId', 'name', 'email', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['ownerId', 'name', 'email', 'createdAt', 'updatedAt']) &&
+        data.ownerId == userId &&
+        isValidId(data.ownerId) &&
+        isStr(data.name, 1, 120) &&
+        isStr(data.email, 3, 160);
+    }
+
+    function isValidPrivateIntegrations(data, userId) {
+      return data.keys().hasAll(['ownerId', 'yougileToken', 'gcalUrl', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['ownerId', 'yougileToken', 'gcalUrl', 'createdAt', 'updatedAt']) &&
+        data.ownerId == userId &&
+        isValidId(data.ownerId) &&
+        isStr(data.yougileToken, 0, 400) &&
+        isStr(data.gcalUrl, 0, 1200) &&
+        (data.gcalUrl == '' || data.gcalUrl.matches('^https?://.*') || data.gcalUrl.matches('^webcal://.*'));
+    }
+
+    function isValidGoal(data, userId) {
+      return data.keys().hasAll([
+          'ownerId', 'title', 'description', 'horizon', 'currency',
+          'scope', 'focusAreas', 'verificationStatus', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerId', 'title', 'description', 'horizon', 'targetAmount',
+          'currency', 'scope', 'focusAreas', 'verificationStatus', 'createdAt', 'updatedAt'
+        ]) &&
+        data.ownerId == userId &&
+        isStr(data.title, 1, 200) &&
+        isStr(data.description, 0, 1500) &&
+        isStr(data.horizon, 0, 120) &&
+        (!('targetAmount' in data) || data.targetAmount == null || data.targetAmount is number) &&
+        isStr(data.currency, 1, 16) &&
+        data.scope == 'private' &&
+        isBoundedStringList(data.focusAreas, 20) &&
+        isValidVerification(data.verificationStatus);
+    }
+
+    function isValidProject(data, userId) {
+      return data.keys().hasAll([
+          'ownerId', 'name', 'portfolioCategory', 'priority', 'status',
+          'purpose', 'expectedOutcome', 'currentState', 'nearestResult',
+          'nextStep', 'blockers', 'partnerIds', 'risks', 'economicsSummary',
+          'verificationStatus', 'visibilityScope', 'source', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerId', 'name', 'portfolioCategory', 'priority', 'status',
+          'purpose', 'expectedOutcome', 'currentState', 'nearestResult',
+          'nextStep', 'blockers', 'partnerIds', 'risks', 'economicsSummary',
+          'publicConstraints', 'verificationStatus', 'visibilityScope',
+          'pilotConfig', 'source', 'createdAt', 'updatedAt'
+        ]) &&
+        data.ownerId == userId &&
+        isStr(data.name, 1, 180) &&
+        data.portfolioCategory in ['strategic', 'operating', 'pilot', 'personal'] &&
+        data.priority is number &&
+        data.status in ['active', 'waiting', 'pilot', 'completed', 'later'] &&
+        isStr(data.purpose, 0, 1000) &&
+        isStr(data.expectedOutcome, 0, 1000) &&
+        isStr(data.currentState, 0, 1000) &&
+        isStr(data.nearestResult, 0, 600) &&
+        isStr(data.nextStep, 0, 600) &&
+        isBoundedStringList(data.blockers, 30) &&
+        isBoundedStringList(data.partnerIds, 30) &&
+        isBoundedMapList(data.risks, 30) &&
+        isBoundedMapList(data.economicsSummary, 30) &&
+        (!('publicConstraints' in data) || isBoundedStringList(data.publicConstraints, 20)) &&
+        isValidVerification(data.verificationStatus) &&
+        data.visibilityScope in ['private', 'business'] &&
+        (!('pilotConfig' in data) || data.pilotConfig == null || data.pilotConfig is map) &&
+        isValidSource(data.source);
+    }
+
+    function isValidStage(data, userId) {
+      return data.keys().hasAll(['ownerId', 'projectId', 'title', 'status', 'order', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['ownerId', 'projectId', 'title', 'status', 'order', 'verifiedResult', 'createdAt', 'updatedAt']) &&
+        data.ownerId == userId &&
+        isValidId(data.projectId) &&
+        isStr(data.title, 1, 240) &&
+        data.status in ['pending', 'in_progress', 'done', 'blocked'] &&
+        data.order is number &&
+        isOptStr(data, 'verifiedResult', 600);
+    }
+
+    function isValidTask(data, userId) {
+      return data.keys().hasAll([
+          'ownerId', 'title', 'status', 'assigneeId', 'creatorId',
+          'plannedPeriod', 'subtasks', 'dependencies', 'source',
+          'verificationStatus', 'history', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerId', 'externalId', 'title', 'description', 'nextStep',
+          'status', 'projectId', 'stageId', 'assigneeId', 'creatorId',
+          'isFocus', 'isMainResult', 'isPersonal', 'isNonUrgent',
+          'originalDeadline', 'plannedPeriod', 'plannedDay',
+          'actualCompletedAt', 'completionResult', 'waitingOn',
+          'delayReason', 'expectedArtifact', 'subtasks', 'dependencies',
+          'source', 'verificationStatus', 'history', 'createdAt', 'updatedAt'
+        ]) &&
+        data.ownerId == userId &&
+        isOptStr(data, 'externalId', 128) &&
+        isStr(data.title, 1, 300) &&
+        isOptStr(data, 'description', 2000) &&
+        isOptStr(data, 'nextStep', 600) &&
+        data.status in ['inbox', 'today', 'in_progress', 'waiting', 'delegated', 'done', 'closed'] &&
+        isOptStrOrNull(data, 'projectId', 128) &&
+        isOptStr(data, 'stageId', 128) &&
+        isStr(data.assigneeId, 1, 128) &&
+        isStr(data.creatorId, 1, 128) &&
+        isOptBool(data, 'isFocus') &&
+        isOptBool(data, 'isMainResult') &&
+        isOptBool(data, 'isPersonal') &&
+        isOptBool(data, 'isNonUrgent') &&
+        isOptStr(data, 'originalDeadline', 32) &&
+        data.plannedPeriod in ['today', 'this_week', 'next_week', 'unscheduled'] &&
+        (!('plannedDay' in data) || data.plannedDay == null || isValidDay(data.plannedDay)) &&
+        isOptStr(data, 'actualCompletedAt', 40) &&
+        isOptStr(data, 'completionResult', 800) &&
+        isOptStr(data, 'waitingOn', 200) &&
+        isOptStr(data, 'delayReason', 500) &&
+        isOptStr(data, 'expectedArtifact', 500) &&
+        isBoundedMapList(data.subtasks, 50) &&
+        isBoundedStringList(data.dependencies, 30) &&
+        isValidSource(data.source) &&
+        isValidVerification(data.verificationStatus) &&
+        isBoundedMapList(data.history, 100);
+    }
+
+    function isValidPerson(data, userId) {
+      return data.keys().hasAll(['ownerId', 'name', 'role', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['ownerId', 'name', 'role', 'phone', 'telegram', 'isOwner', 'externalUserId', 'createdAt', 'updatedAt']) &&
+        data.ownerId == userId &&
+        isStr(data.name, 1, 120) &&
+        isStr(data.role, 0, 160) &&
+        isOptStr(data, 'phone', 64) &&
+        isOptStr(data, 'telegram', 64) &&
+        isOptBool(data, 'isOwner') &&
+        isOptStr(data, 'externalUserId', 128);
+    }
+
+    function isValidPartner(data, userId) {
+      return data.keys().hasAll(['ownerId', 'name', 'kind', 'summary', 'projectIds', 'verificationStatus', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['ownerId', 'name', 'kind', 'summary', 'projectIds', 'constraints', 'verificationStatus', 'createdAt', 'updatedAt']) &&
+        data.ownerId == userId &&
+        isStr(data.name, 1, 160) &&
+        data.kind in ['broker', 'bank', 'payment_provider', 'counterparty'] &&
+        isStr(data.summary, 0, 800) &&
+        isBoundedStringList(data.projectIds, 30) &&
+        isOptStr(data, 'constraints', 600) &&
+        isValidVerification(data.verificationStatus);
+    }
+
+    function isValidMeeting(data, userId) {
+      return data.keys().hasAll([
+          'ownerId', 'title', 'dateLabel', 'dayKey', 'startTime',
+          'durationMinutes', 'participants', 'agenda', 'notes',
+          'decisions', 'commitmentsDraft', 'source', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerId', 'externalEventId', 'title', 'dateLabel', 'dayKey',
+          'startTime', 'durationMinutes', 'participants', 'location',
+          'meetingUrl', 'projectId', 'agenda', 'notes', 'decisions',
+          'commitmentsDraft', 'source', 'eventType', 'reminderMinutes', 'createdAt', 'updatedAt'
+        ]) &&
+        data.ownerId == userId &&
+        isOptStr(data, 'externalEventId', 128) &&
+        isStr(data.title, 1, 240) &&
+        isStr(data.dateLabel, 1, 40) &&
+        isValidDay(data.dayKey) &&
+        isStr(data.startTime, 1, 16) &&
+        data.durationMinutes is number &&
+        isBoundedStringList(data.participants, 30) &&
+        isOptStr(data, 'location', 200) &&
+        isOptStr(data, 'meetingUrl', 500) &&
+        isOptStrOrNull(data, 'projectId', 128) &&
+        isStr(data.agenda, 0, 1500) &&
+        isStr(data.notes, 0, 3000) &&
+        isBoundedStringList(data.decisions, 30) &&
+        isBoundedMapList(data.commitmentsDraft, 30) &&
+        isValidSource(data.source) &&
+        isOptStr(data, 'eventType', 20) &&
+        (!('reminderMinutes' in data) || data.reminderMinutes == null || data.reminderMinutes is number);
+    }
+
+    function isValidFinancialRecord(data, userId) {
+      return data.keys().hasAll([
+          'ownerId', 'amount', 'currency', 'date', 'category',
+          'direction', 'contour', 'stageType', 'source',
+          'isConfirmed', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerId', 'amount', 'currency', 'date', 'category',
+          'direction', 'projectId', 'contour', 'stageType', 'source',
+          'isConfirmed', 'note', 'createdAt', 'updatedAt'
+        ]) &&
+        data.ownerId == userId &&
+        data.amount is number &&
+        isStr(data.currency, 1, 16) &&
+        isStr(data.date, 1, 32) &&
+        isStr(data.category, 1, 120) &&
+        data.direction in ['income', 'expense', 'savings', 'capital', 'obligation'] &&
+        isOptStrOrNull(data, 'projectId', 128) &&
+        data.contour in ['personal', 'business'] &&
+        data.stageType in ['forecast', 'agreement', 'accrual', 'actual'] &&
+        isValidSource(data.source) &&
+        data.isConfirmed is bool &&
+        isOptStr(data, 'note', 500);
+    }
+
+    function isValidInboxItem(data, userId) {
+      return data.keys().hasAll(['ownerId', 'rawText', 'itemType', 'isLater', 'createdAtLabel', 'source', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly([
+          'ownerId', 'rawText', 'itemType', 'suggestedProjectId',
+          'suggestedNextStep', 'suggestedPeriod', 'suggestedDay',
+          'isLater', 'createdAtLabel', 'source', 'createdAt', 'updatedAt'
+        ]) &&
+        data.ownerId == userId &&
+        isStr(data.rawText, 1, 1500) &&
+        data.itemType in ['task', 'idea', 'assignment', 'question', 'promise', 'meeting', 'commitment'] &&
+        isOptStrOrNull(data, 'suggestedProjectId', 128) &&
+        isOptStr(data, 'suggestedNextStep', 500) &&
+        (!('suggestedPeriod' in data) || data.suggestedPeriod in ['today', 'this_week', 'next_week', 'unscheduled']) &&
+        (!('suggestedDay' in data) || isValidDay(data.suggestedDay)) &&
+        data.isLater is bool &&
+        isStr(data.createdAtLabel, 1, 40) &&
+        isValidSource(data.source);
+    }
+
+    function isValidCommitment(data, userId) {
+      return data.keys().hasAll(['ownerId', 'title', 'ownerName', 'expectedResult', 'status', 'source', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['ownerId', 'title', 'taskId', 'meetingId', 'projectId', 'ownerName', 'expectedResult', 'dueLabel', 'status', 'delayReason', 'source', 'createdAt', 'updatedAt']) &&
+        data.ownerId == userId &&
+        isStr(data.title, 1, 300) &&
+        isOptStr(data, 'taskId', 128) &&
+        isOptStr(data, 'meetingId', 128) &&
+        isOptStrOrNull(data, 'projectId', 128) &&
+        isStr(data.ownerName, 1, 120) &&
+        isStr(data.expectedResult, 0, 600) &&
+        isOptStr(data, 'dueLabel', 40) &&
+        data.status in ['open', 'waiting', 'verified', 'closed'] &&
+        isOptStr(data, 'delayReason', 500) &&
+        isValidSource(data.source);
+    }
+
+    function isValidDependency(data, userId) {
+      return data.keys().hasAll(['ownerId', 'waitingOn', 'expectedArtifact', 'requestedAt', 'status', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['ownerId', 'taskId', 'projectId', 'waitingOn', 'expectedArtifact', 'requestedAt', 'status', 'createdAt', 'updatedAt']) &&
+        data.ownerId == userId &&
+        isOptStr(data, 'taskId', 128) &&
+        isOptStrOrNull(data, 'projectId', 128) &&
+        isStr(data.waitingOn, 1, 200) &&
+        isStr(data.expectedArtifact, 0, 500) &&
+        isStr(data.requestedAt, 1, 40) &&
+        data.status in ['waiting', 'received'];
+    }
+
+    function isValidResultRecord(data, userId) {
+      return data.keys().hasAll(['ownerId', 'title', 'periodType', 'date', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['ownerId', 'title', 'periodType', 'projectId', 'date', 'evidenceNote', 'createdAt', 'updatedAt']) &&
+        data.ownerId == userId &&
+        isStr(data.title, 1, 300) &&
+        data.periodType in ['day', 'week', 'stage'] &&
+        isOptStrOrNull(data, 'projectId', 128) &&
+        isStr(data.date, 1, 40) &&
+        isOptStr(data, 'evidenceNote', 600);
+    }
+
+    function isValidDecision(data, userId) {
+      return data.keys().hasAll(['ownerId', 'title', 'rationale', 'decidedAt', 'verificationStatus', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['ownerId', 'projectId', 'title', 'rationale', 'decidedAt', 'verificationStatus', 'createdAt', 'updatedAt']) &&
+        data.ownerId == userId &&
+        isOptStrOrNull(data, 'projectId', 128) &&
+        isStr(data.title, 1, 300) &&
+        isStr(data.rationale, 0, 1200) &&
+        isStr(data.decidedAt, 1, 40) &&
+        isValidVerification(data.verificationStatus);
+    }
+
+    function isValidEvidence(data, userId) {
+      return data.keys().hasAll(['ownerId', 'entityId', 'summary', 'observedDate', 'verificationStatus', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['ownerId', 'entityId', 'summary', 'observedDate', 'verificationStatus', 'createdAt', 'updatedAt']) &&
+        data.ownerId == userId &&
+        isStr(data.entityId, 1, 128) &&
+        isStr(data.summary, 1, 800) &&
+        isStr(data.observedDate, 1, 40) &&
+        isValidVerification(data.verificationStatus);
+    }
+
+    function isValidBedrinCandidate(data, userId) {
+      return data.keys().hasAll(['ownerId', 'title', 'reason', 'addedToWeek', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['ownerId', 'title', 'reason', 'originalDeadline', 'projectId', 'addedToWeek', 'createdAt', 'updatedAt']) &&
+        data.ownerId == userId &&
+        isStr(data.title, 1, 300) &&
+        isStr(data.reason, 0, 600) &&
+        isOptStr(data, 'originalDeadline', 32) &&
+        isOptStrOrNull(data, 'projectId', 128) &&
+        data.addedToWeek is bool;
+    }
+
+    function isValidSyncLog(data, userId) {
+      return data.keys().hasAll(['ownerId', 'provider', 'timestampLabel', 'status', 'message', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['ownerId', 'provider', 'timestampLabel', 'status', 'message', 'createdAt', 'updatedAt']) &&
+        data.ownerId == userId &&
+        data.provider in ['yougile', 'google_calendar', 'backup'] &&
+        isStr(data.timestampLabel, 1, 40) &&
+        data.status in ['info', 'warning', 'error', 'ok'] &&
+        isStr(data.message, 1, 600);
+    }
+
+    // --- Collection Rules ---
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow list: if false;
+      allow create: if isValidId(userId) &&
+        isOwner(userId) &&
+        isValidUserWorkspace(incoming(), userId) &&
+        hasCreateTimestamps(incoming());
+      allow update: if isValidId(userId) &&
+        isOwner(userId) &&
+        isValidUserWorkspace(incoming(), userId) &&
+        hasUpdateTimestamps(incoming()) &&
+        (!existing().seedInitialized || incoming().seedInitialized == true) &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'reviewDay', 'workingDays', 'privateAmountsHidden',
+          'financeCurrencies', 'financeIncomeCategories', 'financeExpenseCategories',
+          'weeklyReviewWeekLabel', 'weeklyReviewCompletedAt',
+          'weeklyReviewCurrentWeekResults', 'weeklyReviewNextWeekLabel', 'weeklyReviewPlanApprovedAt',
+          'weeklyReviewNextWeekResults', 'weeklyReviewBedrinApprovedIds',
+          'yougileConnected', 'yougileLastCheckedAt', 'yougileNote',
+          'gcalConnected', 'gcalLastCheckedAt', 'gcalNote',
+          'reminderPrefs', 'seedInitialized', 'updatedAt'
+        ]);
+      allow delete: if false;
+
+      // Isolated PII Profile & Integration Credentials (Split Collection Strategy)
+      match /private/{docId} {
+        allow get: if isValidId(userId) && docId in ['profile', 'integrations'] && isOwner(userId);
+        allow list: if false;
+        allow create: if isValidId(userId) &&
+          isOwner(userId) &&
+          hasCreateTimestamps(incoming()) &&
+          hasWorkspaceParent(userId) &&
+          (
+            (docId == 'profile' && isValidPrivateProfile(incoming(), userId)) ||
+            (docId == 'integrations' && isValidPrivateIntegrations(incoming(), userId))
+          );
+        allow update: if isValidId(userId) &&
+          isOwner(userId) &&
+          hasUpdateTimestamps(incoming()) &&
+          hasWorkspaceParent(userId) &&
+          (
+            (
+              docId == 'profile' &&
+              isValidPrivateProfile(incoming(), userId) &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['name', 'email', 'updatedAt'])
+            ) ||
+            (
+              docId == 'integrations' &&
+              isValidPrivateIntegrations(incoming(), userId) &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['yougileToken', 'gcalUrl', 'updatedAt'])
+            )
+          );
+        allow delete: if false;
+      }
+
+      match /goals/{goalId} {
+        allow get: if isValidId(userId) && isValidId(goalId) && isOwner(userId);
+        allow list: if isOwner(userId) && existing().ownerId == request.auth.uid;
+        allow create: if isValidId(userId) && isValidId(goalId) &&
+          isOwner(userId) &&
+          isValidGoal(incoming(), userId) &&
+          hasCreateTimestamps(incoming()) &&
+          hasWorkspaceParent(userId);
+        allow update: if isValidId(userId) && isValidId(goalId) &&
+          isOwner(userId) &&
+          isValidGoal(incoming(), userId) &&
+          hasUpdateTimestamps(incoming()) &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'title', 'description', 'horizon', 'targetAmount',
+            'currency', 'focusAreas', 'verificationStatus', 'updatedAt'
+          ]) &&
+          hasWorkspaceParent(userId);
+        allow delete: if isValidId(userId) && isValidId(goalId) && isOwner(userId);
+      }
+
+      match /projects/{projectId} {
+        allow get: if isValidId(userId) && isValidId(projectId) && isOwner(userId);
+        allow list: if isOwner(userId) && existing().ownerId == request.auth.uid;
+        allow create: if isValidId(userId) && isValidId(projectId) &&
+          isOwner(userId) &&
+          isValidProject(incoming(), userId) &&
+          hasCreateTimestamps(incoming()) &&
+          hasWorkspaceParent(userId);
+        allow update: if isValidId(userId) && isValidId(projectId) &&
+          isOwner(userId) &&
+          isValidProject(incoming(), userId) &&
+          hasUpdateTimestamps(incoming()) &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'name', 'portfolioCategory', 'priority', 'status',
+            'purpose', 'expectedOutcome', 'currentState', 'nearestResult',
+            'nextStep', 'blockers', 'partnerIds', 'risks', 'economicsSummary',
+            'publicConstraints', 'verificationStatus', 'visibilityScope',
+            'pilotConfig', 'updatedAt'
+          ]) &&
+          hasWorkspaceParent(userId);
+        allow delete: if isValidId(userId) && isValidId(projectId) && isOwner(userId);
+      }
+
+      match /stages/{stageId} {
+        allow get: if isValidId(userId) && isValidId(stageId) && isOwner(userId);
+        allow list: if isOwner(userId) && existing().ownerId == request.auth.uid;
+        allow create: if isValidId(userId) && isValidId(stageId) &&
+          isOwner(userId) &&
+          isValidStage(incoming(), userId) &&
+          hasCreateTimestamps(incoming()) &&
+          hasWorkspaceParent(userId) &&
+          hasProjectRef(userId, incoming().projectId);
+        allow update: if isValidId(userId) && isValidId(stageId) &&
+          isOwner(userId) &&
+          isValidStage(incoming(), userId) &&
+          hasUpdateTimestamps(incoming()) &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['title', 'status', 'order', 'verifiedResult', 'updatedAt']) &&
+          hasWorkspaceParent(userId) &&
+          hasProjectRef(userId, incoming().projectId);
+        allow delete: if isValidId(userId) && isValidId(stageId) && isOwner(userId);
+      }
+
+      match /tasks/{taskId} {
+        allow get: if isValidId(userId) && isValidId(taskId) && isOwner(userId);
+        allow list: if isOwner(userId) && existing().ownerId == request.auth.uid;
+        allow create: if isValidId(userId) && isValidId(taskId) &&
+          isOwner(userId) &&
+          isValidTask(incoming(), userId) &&
+          hasCreateTimestamps(incoming()) &&
+          hasWorkspaceParent(userId) &&
+          hasProjectRef(userId, ('projectId' in incoming()) ? incoming().projectId : null);
+        allow update: if isValidId(userId) && isValidId(taskId) &&
+          isOwner(userId) &&
+          existing().status != 'closed' &&
+          isValidTask(incoming(), userId) &&
+          hasUpdateTimestamps(incoming()) &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'title', 'description', 'nextStep', 'status', 'projectId', 'stageId',
+            'assigneeId', 'isFocus', 'isMainResult', 'isPersonal', 'isNonUrgent',
+            'originalDeadline', 'plannedPeriod', 'plannedDay', 'actualCompletedAt',
+            'completionResult', 'waitingOn', 'delayReason', 'expectedArtifact',
+            'subtasks', 'dependencies', 'verificationStatus', 'history', 'updatedAt'
+          ]) &&
+          hasWorkspaceParent(userId) &&
+          hasProjectRef(userId, ('projectId' in incoming()) ? incoming().projectId : null);
+        allow delete: if isValidId(userId) && isValidId(taskId) && isOwner(userId);
+      }
+
+      match /people/{personId} {
+        allow get: if isValidId(userId) && isValidId(personId) && isOwner(userId);
+        allow list: if isOwner(userId) && existing().ownerId == request.auth.uid;
+        allow create: if isValidId(userId) && isValidId(personId) &&
+          isOwner(userId) &&
+          isValidPerson(incoming(), userId) &&
+          hasCreateTimestamps(incoming()) &&
+          hasWorkspaceParent(userId);
+        allow update: if isValidId(userId) && isValidId(personId) &&
+          isOwner(userId) &&
+          isValidPerson(incoming(), userId) &&
+          hasUpdateTimestamps(incoming()) &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['name', 'role', 'phone', 'telegram', 'externalUserId', 'updatedAt']) &&
+          hasWorkspaceParent(userId);
+        allow delete: if isValidId(userId) && isValidId(personId) && isOwner(userId);
+      }
+
+      match /partners/{partnerId} {
+        allow get: if isValidId(userId) && isValidId(partnerId) && isOwner(userId);
+        allow list: if isOwner(userId) && existing().ownerId == request.auth.uid;
+        allow create: if isValidId(userId) && isValidId(partnerId) &&
+          isOwner(userId) &&
+          isValidPartner(incoming(), userId) &&
+          hasCreateTimestamps(incoming()) &&
+          hasWorkspaceParent(userId);
+        allow update: if isValidId(userId) && isValidId(partnerId) &&
+          isOwner(userId) &&
+          isValidPartner(incoming(), userId) &&
+          hasUpdateTimestamps(incoming()) &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['name', 'kind', 'summary', 'projectIds', 'constraints', 'verificationStatus', 'updatedAt']) &&
+          hasWorkspaceParent(userId);
+        allow delete: if isValidId(userId) && isValidId(partnerId) && isOwner(userId);
+      }
+
+      match /meetings/{meetingId} {
+        allow get: if isValidId(userId) && isValidId(meetingId) && isOwner(userId);
+        allow list: if isOwner(userId) && existing().ownerId == request.auth.uid;
+        allow create: if isValidId(userId) && isValidId(meetingId) &&
+          isOwner(userId) &&
+          isValidMeeting(incoming(), userId) &&
+          hasCreateTimestamps(incoming()) &&
+          hasWorkspaceParent(userId);
+        allow update: if isValidId(userId) && isValidId(meetingId) &&
+          isOwner(userId) &&
+          isValidMeeting(incoming(), userId) &&
+          hasUpdateTimestamps(incoming()) &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'title', 'dateLabel', 'dayKey', 'startTime', 'durationMinutes',
+            'participants', 'location', 'meetingUrl', 'projectId', 'agenda',
+            'notes', 'decisions', 'commitmentsDraft', 'eventType', 'reminderMinutes', 'updatedAt'
+          ]) &&
+          hasWorkspaceParent(userId);
+        allow delete: if isValidId(userId) && isValidId(meetingId) && isOwner(userId);
+      }
+
+      match /financialRecords/{recordId} {
+        allow get: if isValidId(userId) && isValidId(recordId) && isOwner(userId);
+        allow list: if isOwner(userId) && existing().ownerId == request.auth.uid;
+        allow create: if isValidId(userId) && isValidId(recordId) &&
+          isOwner(userId) &&
+          isValidFinancialRecord(incoming(), userId) &&
+          hasCreateTimestamps(incoming()) &&
+          hasWorkspaceParent(userId);
+        allow update: if isValidId(userId) && isValidId(recordId) &&
+          isOwner(userId) &&
+          isValidFinancialRecord(incoming(), userId) &&
+          hasUpdateTimestamps(incoming()) &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'amount', 'currency', 'date', 'category', 'direction',
+            'projectId', 'contour', 'stageType', 'isConfirmed', 'note', 'updatedAt'
+          ]) &&
+          hasWorkspaceParent(userId);
+        allow delete: if isValidId(userId) && isValidId(recordId) && isOwner(userId);
+      }
+
+      match /inbox/{itemId} {
+        allow get: if isValidId(userId) && isValidId(itemId) && isOwner(userId);
+        allow list: if isOwner(userId) && existing().ownerId == request.auth.uid;
+        allow create: if isValidId(userId) && isValidId(itemId) &&
+          isOwner(userId) &&
+          isValidInboxItem(incoming(), userId) &&
+          hasCreateTimestamps(incoming()) &&
+          hasWorkspaceParent(userId);
+        allow update: if isValidId(userId) && isValidId(itemId) &&
+          isOwner(userId) &&
+          isValidInboxItem(incoming(), userId) &&
+          hasUpdateTimestamps(incoming()) &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'rawText', 'itemType', 'suggestedProjectId', 'suggestedNextStep',
+            'suggestedPeriod', 'suggestedDay', 'isLater', 'updatedAt'
+          ]) &&
+          hasWorkspaceParent(userId);
+        allow delete: if isValidId(userId) && isValidId(itemId) && isOwner(userId);
+      }
+
+      match /commitments/{commitmentId} {
+        allow get: if isValidId(userId) && isValidId(commitmentId) && isOwner(userId);
+        allow list: if isOwner(userId) && existing().ownerId == request.auth.uid;
+        allow create: if isValidId(userId) && isValidId(commitmentId) &&
+          isOwner(userId) &&
+          isValidCommitment(incoming(), userId) &&
+          hasCreateTimestamps(incoming()) &&
+          hasWorkspaceParent(userId);
+        allow update: if isValidId(userId) && isValidId(commitmentId) &&
+          isOwner(userId) &&
+          existing().status != 'closed' &&
+          isValidCommitment(incoming(), userId) &&
+          hasUpdateTimestamps(incoming()) &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'title', 'ownerName', 'expectedResult', 'dueLabel', 'status', 'delayReason', 'updatedAt'
+          ]) &&
+          hasWorkspaceParent(userId);
+        allow delete: if isValidId(userId) && isValidId(commitmentId) && isOwner(userId);
+      }
+
+      match /dependencies/{dependencyId} {
+        allow get: if isValidId(userId) && isValidId(dependencyId) && isOwner(userId);
+        allow list: if isOwner(userId) && existing().ownerId == request.auth.uid;
+        allow create: if isValidId(userId) && isValidId(dependencyId) &&
+          isOwner(userId) &&
+          isValidDependency(incoming(), userId) &&
+          hasCreateTimestamps(incoming()) &&
+          hasWorkspaceParent(userId);
+        allow update: if isValidId(userId) && isValidId(dependencyId) &&
+          isOwner(userId) &&
+          isValidDependency(incoming(), userId) &&
+          hasUpdateTimestamps(incoming()) &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['projectId', 'waitingOn', 'expectedArtifact', 'status', 'updatedAt']) &&
+          hasWorkspaceParent(userId);
+        allow delete: if isValidId(userId) && isValidId(dependencyId) && isOwner(userId);
+      }
+
+      match /results/{resultId} {
+        allow get: if isValidId(userId) && isValidId(resultId) && isOwner(userId);
+        allow list: if isOwner(userId) && existing().ownerId == request.auth.uid;
+        allow create: if isValidId(userId) && isValidId(resultId) &&
+          isOwner(userId) &&
+          isValidResultRecord(incoming(), userId) &&
+          hasCreateTimestamps(incoming()) &&
+          hasWorkspaceParent(userId);
+        allow update: if isValidId(userId) && isValidId(resultId) &&
+          isOwner(userId) &&
+          isValidResultRecord(incoming(), userId) &&
+          hasUpdateTimestamps(incoming()) &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['projectId', 'title', 'evidenceNote', 'updatedAt']) &&
+          hasWorkspaceParent(userId);
+        allow delete: if isValidId(userId) && isValidId(resultId) && isOwner(userId);
+      }
+
+      match /decisions/{decisionId} {
+        allow get: if isValidId(userId) && isValidId(decisionId) && isOwner(userId);
+        allow list: if isOwner(userId) && existing().ownerId == request.auth.uid;
+        allow create: if isValidId(userId) && isValidId(decisionId) &&
+          isOwner(userId) &&
+          isValidDecision(incoming(), userId) &&
+          hasCreateTimestamps(incoming()) &&
+          hasWorkspaceParent(userId);
+        allow update: if isValidId(userId) && isValidId(decisionId) &&
+          isOwner(userId) &&
+          isValidDecision(incoming(), userId) &&
+          hasUpdateTimestamps(incoming()) &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['projectId', 'title', 'rationale', 'verificationStatus', 'updatedAt']) &&
+          hasWorkspaceParent(userId);
+        allow delete: if isValidId(userId) && isValidId(decisionId) && isOwner(userId);
+      }
+
+      match /evidence/{evidenceId} {
+        allow get: if isValidId(userId) && isValidId(evidenceId) && isOwner(userId);
+        allow list: if isOwner(userId) && existing().ownerId == request.auth.uid;
+        allow create: if isValidId(userId) && isValidId(evidenceId) &&
+          isOwner(userId) &&
+          isValidEvidence(incoming(), userId) &&
+          hasCreateTimestamps(incoming()) &&
+          hasWorkspaceParent(userId);
+        allow update: if isValidId(userId) && isValidId(evidenceId) &&
+          isOwner(userId) &&
+          isValidEvidence(incoming(), userId) &&
+          hasUpdateTimestamps(incoming()) &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['summary', 'verificationStatus', 'updatedAt']) &&
+          hasWorkspaceParent(userId);
+        allow delete: if isValidId(userId) && isValidId(evidenceId) && isOwner(userId);
+      }
+
+      match /bedrinCandidates/{candidateId} {
+        allow get: if isValidId(userId) && isValidId(candidateId) && isOwner(userId);
+        allow list: if isOwner(userId) && existing().ownerId == request.auth.uid;
+        allow create: if isValidId(userId) && isValidId(candidateId) &&
+          isOwner(userId) &&
+          isValidBedrinCandidate(incoming(), userId) &&
+          hasCreateTimestamps(incoming()) &&
+          hasWorkspaceParent(userId);
+        allow update: if isValidId(userId) && isValidId(candidateId) &&
+          isOwner(userId) &&
+          isValidBedrinCandidate(incoming(), userId) &&
+          hasUpdateTimestamps(incoming()) &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['addedToWeek', 'projectId', 'updatedAt']) &&
+          hasWorkspaceParent(userId);
+        allow delete: if isValidId(userId) && isValidId(candidateId) && isOwner(userId);
+      }
+
+      match /syncLogs/{logId} {
+        allow get: if isValidId(userId) && isValidId(logId) && isOwner(userId);
+        allow list: if isOwner(userId) && existing().ownerId == request.auth.uid;
+        allow create: if isValidId(userId) && isValidId(logId) &&
+          isOwner(userId) &&
+          isValidSyncLog(incoming(), userId) &&
+          hasCreateTimestamps(incoming()) &&
+          hasWorkspaceParent(userId);
+        allow update: if false;
+        allow delete: if isValidId(userId) && isValidId(logId) && isOwner(userId);
+      }
+    }
+  }
+}

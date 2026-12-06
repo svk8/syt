@@ -1,0 +1,1079 @@
+{
+  "entities": {
+    "UserWorkspace": {
+      "title": "UserWorkspace",
+      "description": "Non-PII workspace settings, review cadence, and currency/category dictionaries owned by a single authenticated user.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "reviewDay": {
+          "type": "string",
+          "enum": ["mon", "tue", "wed", "thu", "fri", "sat", "sun"],
+          "maxLength": 10
+        },
+        "workingDays": {
+          "type": "array"
+        },
+        "privateAmountsHidden": {
+          "type": "boolean"
+        },
+        "financeCurrencies": {
+          "type": "array"
+        },
+        "financeIncomeCategories": {
+          "type": "array"
+        },
+        "financeExpenseCategories": {
+          "type": "array"
+        },
+        "weeklyReviewWeekLabel": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "weeklyReviewCompletedAt": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "weeklyReviewCurrentWeekResults": {
+          "type": "array"
+        },
+        "weeklyReviewNextWeekLabel": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "weeklyReviewPlanApprovedAt": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "weeklyReviewNextWeekResults": {
+          "type": "array"
+        },
+        "weeklyReviewBedrinApprovedIds": {
+          "type": "array"
+        },
+        "yougileConnected": {
+          "type": "boolean"
+        },
+        "yougileLastCheckedAt": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "yougileNote": {
+          "type": "string",
+          "maxLength": 400
+        },
+        "gcalConnected": {
+          "type": "boolean"
+        },
+        "gcalLastCheckedAt": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "gcalNote": {
+          "type": "string",
+          "maxLength": 400
+        },
+        "seedInitialized": {
+          "type": "boolean"
+        },
+        "reminderPrefs": {
+          "type": "object"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "reviewDay",
+        "workingDays",
+        "privateAmountsHidden",
+        "financeCurrencies",
+        "financeIncomeCategories",
+        "financeExpenseCategories",
+        "weeklyReviewWeekLabel",
+        "weeklyReviewNextWeekResults",
+        "weeklyReviewBedrinApprovedIds",
+        "seedInitialized",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "UserPrivateProfile": {
+      "title": "UserPrivateProfile",
+      "description": "Isolated PII document storing owner name and email.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 160
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ownerId", "name", "email", "createdAt", "updatedAt"]
+    },
+    "UserPrivateIntegrations": {
+      "title": "UserPrivateIntegrations",
+      "description": "Isolated user-owned integration credentials synced across devices.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "yougileToken": {
+          "type": "string",
+          "maxLength": 400
+        },
+        "gcalUrl": {
+          "type": "string",
+          "maxLength": 1200
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ownerId", "yougileToken", "gcalUrl", "createdAt", "updatedAt"]
+    },
+    "Goal": {
+      "title": "Goal",
+      "description": "Private personal long-term goal isolated from business trackers.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 1500
+        },
+        "horizon": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "targetAmount": {
+          "type": "number"
+        },
+        "currency": {
+          "type": "string",
+          "maxLength": 16
+        },
+        "scope": {
+          "type": "string",
+          "enum": ["private"],
+          "maxLength": 16
+        },
+        "focusAreas": {
+          "type": "array"
+        },
+        "verificationStatus": {
+          "type": "string",
+          "enum": ["confirmed", "hypothesis", "needs_update", "missing"],
+          "maxLength": 24
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "title",
+        "description",
+        "horizon",
+        "currency",
+        "scope",
+        "focusAreas",
+        "verificationStatus",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Project": {
+      "title": "Project",
+      "description": "Portfolio project or direction with purpose, risks, economics, and optional pilot parameters.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 180
+        },
+        "portfolioCategory": {
+          "type": "string",
+          "enum": ["strategic", "operating", "pilot", "personal"],
+          "maxLength": 24
+        },
+        "priority": {
+          "type": "number"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["active", "waiting", "pilot", "completed", "later"],
+          "maxLength": 24
+        },
+        "purpose": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "expectedOutcome": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "currentState": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "nearestResult": {
+          "type": "string",
+          "maxLength": 600
+        },
+        "nextStep": {
+          "type": "string",
+          "maxLength": 600
+        },
+        "blockers": {
+          "type": "array"
+        },
+        "partnerIds": {
+          "type": "array"
+        },
+        "risks": {
+          "type": "array"
+        },
+        "economicsSummary": {
+          "type": "array"
+        },
+        "publicConstraints": {
+          "type": "array"
+        },
+        "verificationStatus": {
+          "type": "string",
+          "enum": ["confirmed", "hypothesis", "needs_update", "missing"],
+          "maxLength": 24
+        },
+        "visibilityScope": {
+          "type": "string",
+          "enum": ["private", "business"],
+          "maxLength": 16
+        },
+        "pilotConfig": {
+          "type": "object"
+        },
+        "source": {
+          "type": "string",
+          "enum": ["user", "yougile", "yougile_bedrin", "google_calendar", "voice_parsed", "initial_context"],
+          "maxLength": 32
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "name",
+        "portfolioCategory",
+        "priority",
+        "status",
+        "purpose",
+        "expectedOutcome",
+        "currentState",
+        "nearestResult",
+        "nextStep",
+        "blockers",
+        "partnerIds",
+        "risks",
+        "economicsSummary",
+        "verificationStatus",
+        "visibilityScope",
+        "source",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ProjectStage": {
+      "title": "ProjectStage",
+      "description": "Milestone stage inside a project.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "projectId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 240
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "in_progress", "done", "blocked"],
+          "maxLength": 24
+        },
+        "order": {
+          "type": "number"
+        },
+        "verifiedResult": {
+          "type": "string",
+          "maxLength": 600
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ownerId", "projectId", "title", "status", "order", "createdAt", "updatedAt"]
+    },
+    "Task": {
+      "title": "Task",
+      "description": "Executable commitment or task with preserved originalDeadline and audit history.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "externalId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 300
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 2000
+        },
+        "nextStep": {
+          "type": "string",
+          "maxLength": 600
+        },
+        "status": {
+          "type": "string",
+          "enum": ["inbox", "today", "in_progress", "waiting", "delegated", "done", "closed"],
+          "maxLength": 24
+        },
+        "projectId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "stageId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "assigneeId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "creatorId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "isFocus": {
+          "type": "boolean"
+        },
+        "isMainResult": {
+          "type": "boolean"
+        },
+        "isPersonal": {
+          "type": "boolean"
+        },
+        "isNonUrgent": {
+          "type": "boolean"
+        },
+        "originalDeadline": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "plannedPeriod": {
+          "type": "string",
+          "enum": ["today", "this_week", "next_week", "unscheduled"],
+          "maxLength": 24
+        },
+        "plannedDay": {
+          "type": "string",
+          "enum": ["mon", "tue", "wed", "thu", "fri", "sat", "sun"],
+          "maxLength": 10
+        },
+        "actualCompletedAt": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "completionResult": {
+          "type": "string",
+          "maxLength": 800
+        },
+        "waitingOn": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "delayReason": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "expectedArtifact": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "subtasks": {
+          "type": "array"
+        },
+        "dependencies": {
+          "type": "array"
+        },
+        "source": {
+          "type": "string",
+          "enum": ["user", "yougile", "yougile_bedrin", "google_calendar", "voice_parsed", "initial_context"],
+          "maxLength": 32
+        },
+        "verificationStatus": {
+          "type": "string",
+          "enum": ["confirmed", "hypothesis", "needs_update", "missing"],
+          "maxLength": 24
+        },
+        "history": {
+          "type": "array"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "title",
+        "status",
+        "assigneeId",
+        "creatorId",
+        "plannedPeriod",
+        "subtasks",
+        "dependencies",
+        "source",
+        "verificationStatus",
+        "history",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Person": {
+      "title": "Person",
+      "description": "Team member or contact referenced in delegations and meetings.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "role": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "phone": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "telegram": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "isOwner": {
+          "type": "boolean"
+        },
+        "externalUserId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ownerId", "name", "role", "createdAt", "updatedAt"]
+    },
+    "Partner": {
+      "title": "Partner",
+      "description": "Bank, broker, payment provider, or counterparty linked to projects.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "kind": {
+          "type": "string",
+          "enum": ["broker", "bank", "payment_provider", "counterparty"],
+          "maxLength": 32
+        },
+        "summary": {
+          "type": "string",
+          "maxLength": 800
+        },
+        "projectIds": {
+          "type": "array"
+        },
+        "constraints": {
+          "type": "string",
+          "maxLength": 600
+        },
+        "verificationStatus": {
+          "type": "string",
+          "enum": ["confirmed", "hypothesis", "needs_update", "missing"],
+          "maxLength": 24
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ownerId", "name", "kind", "summary", "projectIds", "verificationStatus", "createdAt", "updatedAt"]
+    },
+    "Meeting": {
+      "title": "Meeting",
+      "description": "Scheduled calendar meeting with agenda, notes, decisions, and commitment drafts.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "externalEventId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 240
+        },
+        "dateLabel": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "dayKey": {
+          "type": "string",
+          "enum": ["mon", "tue", "wed", "thu", "fri", "sat", "sun"],
+          "maxLength": 10
+        },
+        "startTime": {
+          "type": "string",
+          "maxLength": 16
+        },
+        "durationMinutes": {
+          "type": "number"
+        },
+        "participants": {
+          "type": "array"
+        },
+        "location": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "meetingUrl": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "projectId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "agenda": {
+          "type": "string",
+          "maxLength": 1500
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 3000
+        },
+        "decisions": {
+          "type": "array"
+        },
+        "commitmentsDraft": {
+          "type": "array"
+        },
+        "source": {
+          "type": "string",
+          "enum": ["user", "yougile", "yougile_bedrin", "google_calendar", "voice_parsed", "initial_context"],
+          "maxLength": 32
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "title",
+        "dateLabel",
+        "dayKey",
+        "startTime",
+        "durationMinutes",
+        "participants",
+        "agenda",
+        "notes",
+        "decisions",
+        "commitmentsDraft",
+        "source",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "FinancialRecord": {
+      "title": "FinancialRecord",
+      "description": "Financial movement keeping personal and business contours and forecast vs actual stages strictly separated.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "amount": {
+          "type": "number"
+        },
+        "currency": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 16
+        },
+        "date": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "category": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "direction": {
+          "type": "string",
+          "enum": ["income", "expense", "savings", "capital", "obligation"],
+          "maxLength": 24
+        },
+        "projectId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "contour": {
+          "type": "string",
+          "enum": ["personal", "business"],
+          "maxLength": 16
+        },
+        "stageType": {
+          "type": "string",
+          "enum": ["forecast", "agreement", "accrual", "actual"],
+          "maxLength": 24
+        },
+        "source": {
+          "type": "string",
+          "enum": ["user", "yougile", "yougile_bedrin", "google_calendar", "voice_parsed", "initial_context"],
+          "maxLength": 32
+        },
+        "isConfirmed": {
+          "type": "boolean"
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "amount",
+        "currency",
+        "date",
+        "category",
+        "direction",
+        "contour",
+        "stageType",
+        "source",
+        "isConfirmed",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "InboxItem": {
+      "title": "InboxItem",
+      "description": "Unprocessed stream item captured quickly or via voice.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "rawText": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1500
+        },
+        "itemType": {
+          "type": "string",
+          "enum": ["task", "idea", "assignment", "question", "promise", "meeting", "commitment"],
+          "maxLength": 24
+        },
+        "suggestedProjectId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "suggestedNextStep": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "suggestedPeriod": {
+          "type": "string",
+          "enum": ["today", "this_week", "next_week", "unscheduled"],
+          "maxLength": 24
+        },
+        "suggestedDay": {
+          "type": "string",
+          "enum": ["mon", "tue", "wed", "thu", "fri", "sat", "sun"],
+          "maxLength": 10
+        },
+        "isLater": {
+          "type": "boolean"
+        },
+        "createdAtLabel": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "source": {
+          "type": "string",
+          "enum": ["user", "yougile", "yougile_bedrin", "google_calendar", "voice_parsed", "initial_context"],
+          "maxLength": 32
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "rawText",
+        "itemType",
+        "isLater",
+        "createdAtLabel",
+        "source",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Commitment": {
+      "title": "Commitment",
+      "description": "Tracked promise or commitment across projects and people.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": { "type": "string", "minLength": 1, "maxLength": 300 },
+        "taskId": { "type": "string", "maxLength": 128 },
+        "meetingId": { "type": "string", "maxLength": 128 },
+        "projectId": { "type": "string", "maxLength": 128 },
+        "ownerName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "expectedResult": { "type": "string", "maxLength": 600 },
+        "dueLabel": { "type": "string", "maxLength": 40 },
+        "status": { "type": "string", "enum": ["open", "waiting", "verified", "closed"], "maxLength": 24 },
+        "delayReason": { "type": "string", "maxLength": 500 },
+        "source": { "type": "string", "maxLength": 32 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "title", "ownerName", "expectedResult", "status", "source", "createdAt", "updatedAt"]
+    },
+    "Dependency": {
+      "title": "Dependency",
+      "description": "External dependency or blocker awaiting artifact from counterparty.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "taskId": { "type": "string", "maxLength": 128 },
+        "projectId": { "type": "string", "maxLength": 128 },
+        "waitingOn": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "expectedArtifact": { "type": "string", "maxLength": 500 },
+        "requestedAt": { "type": "string", "maxLength": 40 },
+        "status": { "type": "string", "enum": ["waiting", "received"], "maxLength": 24 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "waitingOn", "expectedArtifact", "requestedAt", "status", "createdAt", "updatedAt"]
+    },
+    "ResultRecord": {
+      "title": "ResultRecord",
+      "description": "Verified achieved result for a day, week, or project stage.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 300 },
+        "periodType": { "type": "string", "enum": ["day", "week", "stage"], "maxLength": 16 },
+        "projectId": { "type": "string", "maxLength": 128 },
+        "date": { "type": "string", "maxLength": 40 },
+        "evidenceNote": { "type": "string", "maxLength": 600 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "title", "periodType", "date", "createdAt", "updatedAt"]
+    },
+    "Decision": {
+      "title": "Decision",
+      "description": "Recorded management decision with rationale.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "projectId": { "type": "string", "maxLength": 128 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 300 },
+        "rationale": { "type": "string", "maxLength": 1200 },
+        "decidedAt": { "type": "string", "maxLength": 40 },
+        "verificationStatus": { "type": "string", "enum": ["confirmed", "hypothesis", "needs_update", "missing"], "maxLength": 24 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "title", "rationale", "decidedAt", "verificationStatus", "createdAt", "updatedAt"]
+    },
+    "Evidence": {
+      "title": "Evidence",
+      "description": "Observed factual evidence attached to a project or entity.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "entityId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "summary": { "type": "string", "minLength": 1, "maxLength": 800 },
+        "observedDate": { "type": "string", "maxLength": 40 },
+        "verificationStatus": { "type": "string", "enum": ["confirmed", "hypothesis", "needs_update", "missing"], "maxLength": 24 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "entityId", "summary", "observedDate", "verificationStatus", "createdAt", "updatedAt"]
+    },
+    "BedrinCandidate": {
+      "title": "BedrinCandidate",
+      "description": "Isolated candidate imported from Andrey Bedrin YouGile filter pending owner approval.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 300 },
+        "reason": { "type": "string", "maxLength": 600 },
+        "originalDeadline": { "type": "string", "maxLength": 32 },
+        "projectId": { "type": "string", "maxLength": 128 },
+        "addedToWeek": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "title", "reason", "addedToWeek", "createdAt", "updatedAt"]
+    },
+    "SyncLog": {
+      "title": "SyncLog",
+      "description": "Audit log of real integration or backup operations.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "provider": { "type": "string", "enum": ["yougile", "google_calendar", "backup"], "maxLength": 24 },
+        "timestampLabel": { "type": "string", "maxLength": 40 },
+        "status": { "type": "string", "enum": ["info", "warning", "error", "ok"], "maxLength": 16 },
+        "message": { "type": "string", "minLength": 1, "maxLength": 600 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "provider", "timestampLabel", "status", "message", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserWorkspace" },
+      "description": "Owner workspace configuration and dictionaries (no PII)."
+    },
+    "/users/{userId}/private/{docId}": {
+      "schema": { "$ref": "#/entities/UserPrivateProfile" },
+      "description": "Isolated private documents (profile, integrations) readable/writable solely by owner."
+    },
+    "/users/{userId}/goals/{goalId}": {
+      "schema": { "$ref": "#/entities/Goal" },
+      "description": "Private personal goals."
+    },
+    "/users/{userId}/projects/{projectId}": {
+      "schema": { "$ref": "#/entities/Project" },
+      "description": "Projects and pilot configurations."
+    },
+    "/users/{userId}/stages/{stageId}": {
+      "schema": { "$ref": "#/entities/ProjectStage" },
+      "description": "Milestones within projects."
+    },
+    "/users/{userId}/tasks/{taskId}": {
+      "schema": { "$ref": "#/entities/Task" },
+      "description": "Tasks and delegated commitments."
+    },
+    "/users/{userId}/people/{personId}": {
+      "schema": { "$ref": "#/entities/Person" },
+      "description": "Team members and collaborators."
+    },
+    "/users/{userId}/partners/{partnerId}": {
+      "schema": { "$ref": "#/entities/Partner" },
+      "description": "Banks, brokers, and counterparties linked to projects."
+    },
+    "/users/{userId}/meetings/{meetingId}": {
+      "schema": { "$ref": "#/entities/Meeting" },
+      "description": "Meetings with agenda, notes, and commitments."
+    },
+    "/users/{userId}/commitments/{commitmentId}": {
+      "schema": { "$ref": "#/entities/Commitment" },
+      "description": "Tracked commitments."
+    },
+    "/users/{userId}/dependencies/{dependencyId}": {
+      "schema": { "$ref": "#/entities/Dependency" },
+      "description": "External waiting dependencies."
+    },
+    "/users/{userId}/financialRecords/{recordId}": {
+      "schema": { "$ref": "#/entities/FinancialRecord" },
+      "description": "Personal and business financial records."
+    },
+    "/users/{userId}/results/{resultId}": {
+      "schema": { "$ref": "#/entities/ResultRecord" },
+      "description": "Verified achieved results."
+    },
+    "/users/{userId}/inbox/{itemId}": {
+      "schema": { "$ref": "#/entities/InboxItem" },
+      "description": "Unprocessed stream items and later ideas."
+    },
+    "/users/{userId}/decisions/{decisionId}": {
+      "schema": { "$ref": "#/entities/Decision" },
+      "description": "Key project decisions."
+    },
+    "/users/{userId}/evidence/{evidenceId}": {
+      "schema": { "$ref": "#/entities/Evidence" },
+      "description": "Factual observations."
+    },
+    "/users/{userId}/bedrinCandidates/{candidateId}": {
+      "schema": { "$ref": "#/entities/BedrinCandidate" },
+      "description": "Isolated Andrey Bedrin candidates pending weekly review selection."
+    },
+    "/users/{userId}/syncLogs/{logId}": {
+      "schema": { "$ref": "#/entities/SyncLog" },
+      "description": "Integration and backup audit logs."
+    }
+  }
+}
