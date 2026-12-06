@@ -4,6 +4,7 @@ import fs from 'fs';
 import path from 'path';
 import {defineConfig} from 'vite';
 import {VitePWA} from 'vite-plugin-pwa';
+import {validateCalendarProxyUrl} from './src/lib/proxyRules';
 
 function createCalendarProxyMiddleware() {
   return async (req: any, res: any, next: any) => {
@@ -20,23 +21,23 @@ function createCalendarProxyMiddleware() {
       return;
     }
 
-    try {
-      const normalized = targetUrl.trim().replace(/^webcal:\/\//i, 'https://');
-      const target = new URL(normalized);
-      if (target.protocol !== 'http:' && target.protocol !== 'https:') {
-        res.statusCode = 400;
-        res.setHeader('Content-Type', 'application/json');
-        res.end(JSON.stringify({ error: 'Недопустимый протокол URL' }));
-        return;
-      }
+    const check = validateCalendarProxyUrl(targetUrl);
+    if (!check.ok) {
+      res.statusCode = 400;
+      res.setHeader('Content-Type', 'application/json');
+      res.end(JSON.stringify({ error: check.error }));
+      return;
+    }
 
+    try {
       const controller = new AbortController();
       const timeout = setTimeout(() => controller.abort(), 12000);
 
-      const upstream = await fetch(target.toString(), {
+      const upstream = await fetch(check.url.toString(), {
         signal: controller.signal,
+        redirect: 'manual',
         headers: {
-          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+          'User-Agent': 'SutCalendarSync/1.0',
           Accept: 'text/calendar, text/plain, */*',
         },
       });
@@ -52,7 +53,6 @@ function createCalendarProxyMiddleware() {
       const body = await upstream.text();
       res.statusCode = 200;
       res.setHeader('Content-Type', 'text/calendar; charset=utf-8');
-      res.setHeader('Access-Control-Allow-Origin', '*');
       res.end(body);
     } catch (err: unknown) {
       res.statusCode = 502;
