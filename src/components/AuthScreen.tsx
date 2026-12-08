@@ -27,12 +27,23 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
       await signInWithPopup(auth, googleAuthProvider);
     } catch (err) {
       const code = (err as { code?: string })?.code ?? '';
+      const host = typeof window !== 'undefined' ? window.location.hostname : '';
       if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
         setError('Окно входа было закрыто. Нажмите «Войти через Google», чтобы продолжить.');
       } else if (code === 'auth/popup-blocked') {
         setError('Браузер заблокировал всплывающее окно входа. Разрешите всплывающие окна для этого сайта и повторите попытку.');
+      } else if (code === 'auth/unauthorized-domain') {
+        setError(
+          `Домен «${host || 'текущий'}» не разрешён в Firebase Auth. Добавьте его в Firebase Console → Authentication → Settings → Authorized domains.`
+        );
+      } else if (code === 'auth/operation-not-allowed') {
+        setError('Вход через Google отключён в настройках проекта Firebase (Authentication → Sign-in method).');
+      } else if (code === 'auth/network-request-failed') {
+        setError('Сетевая ошибка при обращении к Google/Firebase. Проверьте интернет или VPN.');
       } else {
-        setError('Не удалось выполнить вход через Google. Проверьте подключение и попробуйте снова.');
+        setError(
+          `Не удалось выполнить вход через Google${code ? ` (${code})` : ''}. Проверьте подключение и настройки домена в Firebase.`
+        );
       }
     } finally {
       setSigningIn(false);

@@ -1474,36 +1474,102 @@ export default function App() {
     purpose: string;
     expectedOutcome: string;
     nextStep: string;
+    currentState?: string;
+    nearestResult?: string;
+    initialBlockers?: string[];
+    initialRisks?: { title: string; level: 'low' | 'medium' | 'orange' | 'high' }[];
+    initialStages?: string[];
+    initialTasks?: string[];
   }) => {
+    const projectId = createSafeId('proj');
+    const todayShort = formatTodayShortRu();
     const created: Project = {
-      id: createSafeId('proj'),
+      id: projectId,
       name: clampStr(input.name.trim(), FIELD_LIMITS.projectNameMax),
       portfolioCategory: input.portfolioCategory,
       priority: input.priority,
       status: input.status,
       purpose: clampStr(input.purpose.trim(), FIELD_LIMITS.projectTextMax),
       expectedOutcome: clampStr(input.expectedOutcome.trim(), FIELD_LIMITS.projectTextMax),
-      currentState: 'Начальная фиксация в контуре',
-      nearestResult: '',
+      currentState: clampStr(
+        input.currentState?.trim() || 'Начальная фиксация в контуре',
+        FIELD_LIMITS.projectTextMax
+      ),
+      nearestResult: clampStr(input.nearestResult?.trim() || '', FIELD_LIMITS.projectShortMax),
       nextStep: clampStr(input.nextStep.trim(), FIELD_LIMITS.projectShortMax),
-      blockers: [],
+      blockers: (input.initialBlockers ?? [])
+        .map((b) => clampStr(b.trim(), 280))
+        .filter(Boolean)
+        .slice(0, FIELD_LIMITS.arraySmallMax),
       partnerIds: [],
-      risks: [],
+      risks: (input.initialRisks ?? [])
+        .map((r) => ({
+          id: createSafeId('risk'),
+          title: clampStr(r.title.trim(), 240),
+          level: r.level,
+          observedDate: todayShort,
+          verificationStatus: 'hypothesis' as const,
+        }))
+        .filter((r) => r.title.length > 0)
+        .slice(0, FIELD_LIMITS.arraySmallMax),
       economicsSummary: [],
       verificationStatus: 'confirmed',
       visibilityScope: input.portfolioCategory === 'personal' ? 'private' : 'business',
       source: 'user',
     };
 
+    const createdStages: ProjectStage[] = (input.initialStages ?? [])
+      .map((s) => clampStr(s.trim(), FIELD_LIMITS.stageTitleMax))
+      .filter(Boolean)
+      .slice(0, 12)
+      .map((title, idx) => ({
+        id: createSafeId('stage'),
+        projectId,
+        title,
+        status: idx === 0 ? ('in_progress' as const) : ('pending' as const),
+        order: idx + 1,
+      }));
+
+    const createdTasks: Task[] = (input.initialTasks ?? [])
+      .map((t) => clampStr(t.trim(), FIELD_LIMITS.taskTitleMax))
+      .filter(Boolean)
+      .slice(0, 10)
+      .map((title) => ({
+        id: createSafeId('task'),
+        title,
+        status: 'in_progress' as const,
+        projectId,
+        assigneeId: 'person-owner',
+        creatorId: 'person-owner',
+        plannedPeriod: 'this_week' as const,
+        subtasks: [],
+        dependencies: [],
+        source: 'user' as const,
+        verificationStatus: 'confirmed' as const,
+        history: [{ id: createSafeId('h'), timestamp: 'Сегодня', action: 'Создано при проектировании' }],
+      }));
+
     setState((prev) => ({
       ...prev,
       projects: [created, ...prev.projects],
+      stages: [...prev.stages, ...createdStages],
+      tasks: [...createdTasks, ...prev.tasks],
     }));
 
     persist(async (activeUid) => {
       await createSubDoc(activeUid, 'projects', created.id, toProjectPayload(activeUid, created));
+      if (createdStages.length > 0 || createdTasks.length > 0) {
+        await Promise.all([
+          ...createdStages.map((s) => createSubDoc(activeUid, 'stages', s.id, toStagePayload(activeUid, s))),
+          ...createdTasks.map((t) => createSubDoc(activeUid, 'tasks', t.id, toTaskPayload(activeUid, t))),
+        ]);
+      }
     });
-    notify(`Проект «${created.name}» создан`);
+    notify(
+      createdStages.length > 0 || createdTasks.length > 0
+        ? `Проект «${created.name}» создан (этапов: ${createdStages.length}, задач: ${createdTasks.length})`
+        : `Проект «${created.name}» создан`
+    );
   };
 
   const handleDeleteProject = (projectId: string) => {
@@ -2378,6 +2444,7 @@ export default function App() {
         return (
           <ProjectDetailView
             project={proj}
+            allProjects={state.projects}
             stages={state.stages}
             tasks={state.tasks}
             partners={state.partners}
@@ -2386,21 +2453,60 @@ export default function App() {
             onBack={() => setSubView({ type: 'none' })}
             onSelectTask={(t) => setSelectedTaskId(t.id)}
             onUpdateProjectFields={(projectId, patch) => {
+              const clampedPatch: typeof patch = { ...patch };
+              if (clampedPatch.name !== undefined) {
+                clampedPatch.name = clampStr(clampedPatch.name, FIELD_LIMITS.projectNameMax);
+              }
+              if (clampedPatch.purpose !== undefined) {
+                clampedPatch.purpose = clampStr(clampedPatch.purpose, FIELD_LIMITS.projectTextMax);
+              }
+              if (clampedPatch.expectedOutcome !== undefined) {
+                clampedPatch.expectedOutcome = clampStr(
+                  clampedPatch.expectedOutcome,
+                  FIELD_LIMITS.projectTextMax
+                );
+              }
+              if (clampedPatch.currentState !== undefined) {
+                clampedPatch.currentState = clampStr(
+                  clampedPatch.currentState,
+                  FIELD_LIMITS.projectTextMax
+                );
+              }
+              if (clampedPatch.nearestResult !== undefined) {
+                clampedPatch.nearestResult = clampStr(
+                  clampedPatch.nearestResult,
+                  FIELD_LIMITS.projectShortMax
+                );
+              }
+              if (clampedPatch.nextStep !== undefined) {
+                clampedPatch.nextStep = clampStr(
+                  clampedPatch.nextStep,
+                  FIELD_LIMITS.projectShortMax
+                );
+              }
+              if (clampedPatch.blockers) {
+                clampedPatch.blockers = clampedPatch.blockers.slice(0, FIELD_LIMITS.arraySmallMax);
+              }
+              if (clampedPatch.risks) {
+                clampedPatch.risks = clampedPatch.risks.slice(0, FIELD_LIMITS.arraySmallMax);
+              }
+              if (clampedPatch.economicsSummary) {
+                clampedPatch.economicsSummary = clampedPatch.economicsSummary.slice(
+                  0,
+                  FIELD_LIMITS.arraySmallMax
+                );
+              }
+
               setState((prev) => ({
                 ...prev,
                 projects: prev.projects.map((p) =>
-                  p.id === projectId ? { ...p, ...patch, verificationStatus: 'confirmed' } : p
+                  p.id === projectId ? { ...p, ...clampedPatch, verificationStatus: 'confirmed' } : p
                 ),
               }));
               const safePatch: Record<string, unknown> = {
-                ...patch,
+                ...clampedPatch,
                 verificationStatus: 'confirmed',
               };
-              if (patch.risks) safePatch.risks = patch.risks.slice(0, FIELD_LIMITS.arraySmallMax);
-              if (patch.economicsSummary) {
-                safePatch.economicsSummary = patch.economicsSummary.slice(0, FIELD_LIMITS.arraySmallMax);
-              }
-              if (patch.blockers) safePatch.blockers = patch.blockers.slice(0, FIELD_LIMITS.arraySmallMax);
               persist(async (activeUid) => {
                 await updateSubDocFields(activeUid, 'projects', projectId, safePatch);
               });

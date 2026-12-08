@@ -5,6 +5,78 @@ import path from 'path';
 import {defineConfig} from 'vite';
 import {VitePWA} from 'vite-plugin-pwa';
 import {validateCalendarProxyUrl} from './src/lib/proxyRules';
+import {validateProjectAiRequest} from './src/lib/projectAiRules';
+import {generateProjectProposal} from './src/server/projectArchitect';
+
+const MAX_AI_BODY_BYTES = 64 * 1024;
+
+function readIncomingJsonBody(req: any, maxBytes: number): Promise<unknown> {
+  return new Promise((resolve, reject) => {
+    let total = 0;
+    const chunks: Buffer[] = [];
+    req.on('data', (chunk: Buffer) => {
+      total += chunk.length;
+      if (total > maxBytes) {
+        reject(Object.assign(new Error('Слишком большой размер запроса к AI-архитектору'), { statusCode: 413 }));
+        req.destroy();
+        return;
+      }
+      chunks.push(chunk);
+    });
+    req.on('end', () => {
+      try {
+        const text = Buffer.concat(chunks).toString('utf8');
+        resolve(JSON.parse(text));
+      } catch {
+        reject(Object.assign(new Error('Некорректный JSON в теле запроса'), { statusCode: 400 }));
+      }
+    });
+    req.on('error', (err: Error) => reject(err));
+  });
+}
+
+function createProjectAiMiddleware() {
+  return async (req: any, res: any, next: any) => {
+    const reqUrl = req.url || '';
+    if (!reqUrl.startsWith('/api/project-ai')) {
+      return next();
+    }
+    if ((req.method || 'GET').toUpperCase() !== 'POST') {
+      res.statusCode = 405;
+      res.setHeader('Content-Type', 'application/json');
+      res.end(JSON.stringify({ error: 'Метод не поддерживается, используйте POST' }));
+      return;
+    }
+
+    try {
+      const rawBody = await readIncomingJsonBody(req, MAX_AI_BODY_BYTES);
+      const validation = validateProjectAiRequest(rawBody);
+      if (!validation.ok) {
+        res.statusCode = 400;
+        res.setHeader('Content-Type', 'application/json');
+        res.end(JSON.stringify({ error: validation.error }));
+        return;
+      }
+
+      const result = await generateProjectProposal(validation.data);
+      res.statusCode = result.ok ? 200 : result.status;
+      res.setHeader('Content-Type', 'application/json');
+      res.setHeader('Cache-Control', 'no-store');
+      res.end(
+        JSON.stringify(result.ok ? { proposal: result.proposal } : { error: result.error })
+      );
+    } catch (err: any) {
+      const status = typeof err?.statusCode === 'number' ? err.statusCode : 500;
+      res.statusCode = status;
+      res.setHeader('Content-Type', 'application/json');
+      res.end(
+        JSON.stringify({
+          error: err instanceof Error ? err.message : 'Ошибка обработки запроса',
+        })
+      );
+    }
+  };
+}
 
 function createCalendarProxyMiddleware() {
   return async (req: any, res: any, next: any) => {
@@ -173,9 +245,11 @@ export default defineConfig(() => {
       {
         name: 'calendar-proxy',
         configureServer(server) {
+          server.middlewares.use(createProjectAiMiddleware());
           server.middlewares.use(createCalendarProxyMiddleware());
         },
         configurePreviewServer(server) {
+          server.middlewares.use(createProjectAiMiddleware());
           server.middlewares.use(createCalendarProxyMiddleware());
         },
       },

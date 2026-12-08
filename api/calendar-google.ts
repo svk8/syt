@@ -1,4 +1,4 @@
-import { validateGoogleCalendarPath } from '../src/lib/proxyRules';
+import { validateGoogleCalendarPath } from '../src/lib/proxyRules.js';
 
 const GOOGLE_CALENDAR_BASE = 'https://calendar.google.com';
 const MAX_ICS_BYTES = 5 * 1024 * 1024;
@@ -6,7 +6,9 @@ const REQUEST_TIMEOUT_MS = 12_000;
 
 export async function GET(request: Request): Promise<Response> {
   const reqUrl = new URL(request.url);
-  const rawPath = reqUrl.searchParams.get('path') || '';
+  const rawPath =
+    reqUrl.searchParams.get('path') ||
+    reqUrl.pathname.replace(/^\/api\/calendar-google\/?/, '');
   const pathCheck = validateGoogleCalendarPath(rawPath);
   if (!pathCheck.ok) {
     return Response.json({ error: pathCheck.error }, { status: 400 });

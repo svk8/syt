@@ -1,4 +1,4 @@
-import {
+import type {
   AppState,
   Commitment,
   Decision,
@@ -17,7 +17,7 @@ import {
   ResultRecord,
   SyncLog,
   Task,
-} from '../types/weekflow';
+} from '../types/weekflow.js';
 
 export const ID_REGEX = /^[a-zA-Z0-9_-]+$/;
 

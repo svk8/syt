@@ -169,15 +169,28 @@ export function validateGoogleCalendarPath(
   if (
     clean.includes('..') ||
     clean.includes('//') ||
-    clean.includes('@') ||
     clean.includes('://') ||
     clean.includes('\\')
   ) {
     return { ok: false, error: 'Недопустимый путь Google Календаря' };
   }
 
-  if (!/^calendar\/[a-zA-Z0-9/_.~%-]+$/.test(clean)) {
+  if (!/^calendar\/[a-zA-Z0-9/_.~%@-]+$/.test(clean)) {
     return { ok: false, error: 'Разрешены только iCal-маршруты /calendar/*' };
+  }
+
+  try {
+    const resolved = new URL(`https://calendar.google.com/${clean}`);
+    if (
+      resolved.origin !== 'https://calendar.google.com' ||
+      resolved.username ||
+      resolved.password ||
+      !resolved.pathname.startsWith('/calendar/')
+    ) {
+      return { ok: false, error: 'Недопустимый путь Google Календаря' };
+    }
+  } catch {
+    return { ok: false, error: 'Недопустимый путь Google Календаря' };
   }
 
   return { ok: true, path: clean };

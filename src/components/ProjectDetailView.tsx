@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   AlertTriangle,
   ArrowLeft,
@@ -7,6 +7,7 @@ import {
   Edit3,
   Plus,
   ShieldAlert,
+  Sparkles,
   Trash2,
   X,
 } from 'lucide-react';
@@ -23,9 +24,15 @@ import {
 } from '../types/weekflow';
 import { ConfirmActionRequest } from './ConfirmActionModal';
 import { PARTNER_KIND_LABELS } from './PeoplePartnersDirectory';
+import { ProjectAiApplySelection, ProjectAiPanel } from './ProjectAiPanel';
+import {
+  ProjectAiCurrentProjectSnapshot,
+  ProjectAiProposal,
+} from '../lib/projectAiRules';
 
 interface ProjectDetailViewProps {
   project: Project;
+  allProjects?: Project[];
   stages: ProjectStage[];
   tasks: Task[];
   partners: Partner[];
@@ -106,6 +113,7 @@ const STAGE_STATUS_LABELS: Record<ProjectStage['status'], string> = {
 
 export const ProjectDetailView: React.FC<ProjectDetailViewProps> = ({
   project,
+  allProjects,
   stages,
   tasks,
   partners,
@@ -133,6 +141,7 @@ export const ProjectDetailView: React.FC<ProjectDetailViewProps> = ({
 }) => {
   const [tab, setTab] = useState<DetailTab>('summary');
   const [isEditing, setIsEditing] = useState(false);
+  const [showAiPanel, setShowAiPanel] = useState(false);
 
   // Header project editor
   const [draftName, setDraftName] = useState(project.name);
@@ -213,6 +222,128 @@ export const ProjectDetailView: React.FC<ProjectDetailViewProps> = ({
     setDraftCurrentState(project.currentState);
     setDraftNearestResult(project.nearestResult);
     setDraftNextStep(project.nextStep);
+    setIsEditing(true);
+  };
+
+  const currentProjectSnapshot = useMemo<ProjectAiCurrentProjectSnapshot>(
+    () => ({
+      id: project.id,
+      name: project.name,
+      portfolioCategory: project.portfolioCategory,
+      status: project.status,
+      priority: project.priority,
+      purpose: project.purpose,
+      expectedOutcome: project.expectedOutcome,
+      currentState: project.currentState,
+      nearestResult: project.nearestResult,
+      nextStep: project.nextStep,
+      blockers: project.blockers,
+      risks: project.risks.map((r) => ({ title: r.title, level: r.level })),
+      stages: projectStages.map((s) => ({
+        title: s.title,
+        status: s.status,
+        verifiedResult: s.verifiedResult,
+      })),
+      openTasks: projectTasks
+        .filter((t) => t.status !== 'done' && t.status !== 'closed')
+        .map((t) => ({
+          title: t.title,
+          status: t.status,
+          nextStep: t.nextStep,
+        })),
+      decisions: projectDecisions.map((d) => ({
+        title: d.title,
+        rationale: d.rationale,
+      })),
+    }),
+    [project, projectStages, projectTasks, projectDecisions]
+  );
+
+  const portfolioContext = useMemo(
+    () =>
+      (allProjects ?? [])
+        .filter((p) => p.id !== project.id)
+        .map((p) => ({
+          id: p.id,
+          name: p.name,
+          portfolioCategory: p.portfolioCategory,
+          status: p.status,
+          priority: p.priority,
+        })),
+    [allProjects, project.id]
+  );
+
+  const handleApplyAiSelection = (selection: ProjectAiApplySelection) => {
+    const p = selection.proposal;
+    const patch: Parameters<typeof onUpdateProjectFields>[1] = {};
+    const keySet = new Set(selection.selectedDiffKeys);
+
+    if (keySet.has('name') && p.name) patch.name = p.name;
+    if (keySet.has('portfolioCategory')) patch.portfolioCategory = p.portfolioCategory;
+    if (keySet.has('status')) patch.status = p.status;
+    if (keySet.has('priority')) patch.priority = p.priority;
+    if (keySet.has('purpose') && p.purpose) patch.purpose = p.purpose;
+    if (keySet.has('expectedOutcome') && p.expectedOutcome) patch.expectedOutcome = p.expectedOutcome;
+    if (keySet.has('currentState') && p.currentState) patch.currentState = p.currentState;
+    if (keySet.has('nearestResult')) patch.nearestResult = p.nearestResult;
+    if (keySet.has('nextStep') && p.nextStep) patch.nextStep = p.nextStep;
+
+    if (selection.selectedBlockers.length > 0) {
+      const existingSet = new Set(project.blockers.map((b) => b.trim().toLowerCase()));
+      const additions = selection.selectedBlockers.filter(
+        (b) => !existingSet.has(b.trim().toLowerCase())
+      );
+      if (additions.length > 0) {
+        patch.blockers = [...project.blockers, ...additions];
+      }
+    }
+
+    if (selection.selectedRisks.length > 0) {
+      const existingRiskSet = new Set(project.risks.map((r) => r.title.trim().toLowerCase()));
+      const now = new Date();
+      const dd = String(now.getDate()).padStart(2, '0');
+      const mm = String(now.getMonth() + 1).padStart(2, '0');
+      const todayLabel = `${dd}.${mm}.${now.getFullYear()}`;
+      const newRiskItems = selection.selectedRisks
+        .filter((r) => !existingRiskSet.has(r.title.trim().toLowerCase()))
+        .map((r, idx) => ({
+          id: `risk-ai-${Date.now()}-${idx}`,
+          title: r.title,
+          level: r.level,
+          observedDate: todayLabel,
+          verificationStatus: 'hypothesis' as const,
+        }));
+      if (newRiskItems.length > 0) {
+        patch.risks = [...newRiskItems, ...project.risks];
+      }
+    }
+
+    if (Object.keys(patch).length > 0) {
+      onUpdateProjectFields(project.id, patch);
+    }
+
+    selection.selectedStages.forEach((stageTitle) => {
+      onAddStage(project.id, stageTitle);
+    });
+
+    selection.selectedTasks.forEach((taskTitle) => {
+      onAddProjectTask(project.id, taskTitle);
+    });
+
+    setShowAiPanel(false);
+  };
+
+  const handleCopyProposalToEditor = (proposal: ProjectAiProposal) => {
+    setDraftName(proposal.name || project.name);
+    setDraftCategory(proposal.portfolioCategory);
+    setDraftStatus(proposal.status);
+    setDraftPriority(String(proposal.priority));
+    setDraftPurpose(proposal.purpose || project.purpose);
+    setDraftOutcome(proposal.expectedOutcome || project.expectedOutcome);
+    setDraftCurrentState(proposal.currentState || project.currentState);
+    setDraftNearestResult(proposal.nearestResult);
+    setDraftNextStep(proposal.nextStep || project.nextStep);
+    setShowAiPanel(false);
     setIsEditing(true);
   };
 
@@ -408,7 +539,20 @@ export const ProjectDetailView: React.FC<ProjectDetailViewProps> = ({
           <ArrowLeft className="w-4 h-4" />
           <span>К проектам</span>
         </button>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setShowAiPanel((v) => !v)}
+            aria-expanded={showAiPanel}
+            className={`min-h-[40px] px-3.5 py-1.5 rounded-xl border text-xs font-semibold flex items-center gap-1.5 cursor-pointer ${
+              showAiPanel
+                ? 'border-[var(--wf-accent)] bg-[var(--wf-accent-soft)] text-[var(--wf-accent-text)]'
+                : 'border-[var(--wf-border)] bg-[var(--wf-surface)] text-[var(--wf-accent-text)] hover:border-[var(--wf-accent)]'
+            }`}
+          >
+            <Sparkles className="w-3.5 h-3.5" />
+            <span>{showAiPanel ? 'Скрыть Gemini' : 'Доработать с Gemini'}</span>
+          </button>
           <button
             type="button"
             onClick={() => (isEditing ? setIsEditing(false) : openEditor())}
@@ -581,6 +725,17 @@ export const ProjectDetailView: React.FC<ProjectDetailViewProps> = ({
           </div>
         )}
       </div>
+
+      {showAiPanel && (
+        <ProjectAiPanel
+          mode="edit"
+          portfolioContext={portfolioContext}
+          currentProject={currentProjectSnapshot}
+          onApplyEditSelection={handleApplyAiSelection}
+          onCopyToManualEditor={handleCopyProposalToEditor}
+          onClose={() => setShowAiPanel(false)}
+        />
+      )}
 
       {/* Sub-navigation Tabs */}
       <div className="flex items-center gap-1.5 p-1 bg-[var(--wf-surface-muted)] rounded-xl overflow-x-auto no-scrollbar">

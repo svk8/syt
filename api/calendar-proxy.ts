@@ -1,4 +1,4 @@
-import { validateCalendarProxyUrl } from '../src/lib/proxyRules';
+import { validateCalendarProxyUrl } from '../src/lib/proxyRules.js';
 
 const MAX_ICS_BYTES = 5 * 1024 * 1024;
 const REQUEST_TIMEOUT_MS = 12_000;

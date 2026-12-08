@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { AlertCircle, ArrowRight, Plus, X } from 'lucide-react';
+import React, { useMemo, useState } from 'react';
+import { AlertCircle, ArrowRight, Plus, Sparkles, X } from 'lucide-react';
 import {
   InboxItem,
   Partner,
@@ -11,6 +11,8 @@ import {
 } from '../types/weekflow';
 import { ConfirmActionRequest } from './ConfirmActionModal';
 import { PeoplePartnersDirectory } from './PeoplePartnersDirectory';
+import { ProjectAiApplySelection, ProjectAiPanel } from './ProjectAiPanel';
+import { ProjectAiRiskLevel } from '../lib/projectAiRules';
 
 interface ProjectsViewProps {
   projects: Project[];
@@ -27,6 +29,12 @@ interface ProjectsViewProps {
     purpose: string;
     expectedOutcome: string;
     nextStep: string;
+    currentState?: string;
+    nearestResult?: string;
+    initialBlockers?: string[];
+    initialRisks?: { title: string; level: ProjectAiRiskLevel }[];
+    initialStages?: string[];
+    initialTasks?: string[];
   }) => void;
   onOpenStreamLater: () => void;
   onAddPartner: (partner: Omit<Partner, 'id'>) => void;
@@ -81,6 +89,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
 }) => {
   const [filter, setFilter] = useState<ProjectStatus | 'all'>('all');
   const [showCreateForm, setShowCreateForm] = useState(false);
+  const [showAiArchitect, setShowAiArchitect] = useState(true);
   const [newName, setNewName] = useState('');
   const [newCategory, setNewCategory] = useState<PortfolioCategory>('operating');
   const [newStatus, setNewStatus] = useState<ProjectStatus>('active');
@@ -88,12 +97,85 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
   const [newPurpose, setNewPurpose] = useState('');
   const [newOutcome, setNewOutcome] = useState('');
   const [newNextStep, setNewNextStep] = useState('');
+  const [newCurrentState, setNewCurrentState] = useState('');
+  const [newNearestResult, setNewNearestResult] = useState('');
+  const [attachedStages, setAttachedStages] = useState<string[]>([]);
+  const [attachedTasks, setAttachedTasks] = useState<string[]>([]);
+  const [attachedBlockers, setAttachedBlockers] = useState<string[]>([]);
+  const [attachedRisks, setAttachedRisks] = useState<{ title: string; level: ProjectAiRiskLevel }[]>([]);
+
+  const portfolioContext = useMemo(
+    () =>
+      projects.map((p) => ({
+        id: p.id,
+        name: p.name,
+        portfolioCategory: p.portfolioCategory,
+        status: p.status,
+        priority: p.priority,
+      })),
+    [projects]
+  );
 
   const filteredProjects =
     filter === 'all' ? projects : projects.filter((p) => p.status === filter);
 
   const countOpenTasks = (projectId: string) =>
     tasks.filter((t) => t.projectId === projectId && t.status !== 'done' && t.status !== 'closed').length;
+
+  const resetCreateForm = () => {
+    setNewName('');
+    setNewCategory('operating');
+    setNewStatus('active');
+    setNewPriority('1');
+    setNewPurpose('');
+    setNewOutcome('');
+    setNewNextStep('');
+    setNewCurrentState('');
+    setNewNearestResult('');
+    setAttachedStages([]);
+    setAttachedTasks([]);
+    setAttachedBlockers([]);
+    setAttachedRisks([]);
+    setShowCreateForm(false);
+  };
+
+  const handleApplyAiToForm = (selection: ProjectAiApplySelection) => {
+    const p = selection.proposal;
+    setNewName(p.name);
+    setNewCategory(p.portfolioCategory);
+    setNewStatus(p.status);
+    setNewPriority(String(p.priority));
+    setNewPurpose(p.purpose);
+    setNewOutcome(p.expectedOutcome);
+    setNewNextStep(p.nextStep);
+    setNewCurrentState(p.currentState);
+    setNewNearestResult(p.nearestResult);
+    setAttachedStages(selection.selectedStages);
+    setAttachedTasks(selection.selectedTasks);
+    setAttachedBlockers(selection.selectedBlockers);
+    setAttachedRisks(selection.selectedRisks);
+    setShowAiArchitect(false);
+  };
+
+  const handleCreateDirectlyFromAi = (selection: ProjectAiApplySelection) => {
+    const p = selection.proposal;
+    onCreateProject({
+      name: p.name,
+      portfolioCategory: p.portfolioCategory,
+      status: p.status,
+      priority: p.priority,
+      purpose: p.purpose || 'Цель проекта уточняется',
+      expectedOutcome: p.expectedOutcome || 'Целевой результат в работе',
+      nextStep: p.nextStep || 'Определить первый шаг',
+      currentState: p.currentState,
+      nearestResult: p.nearestResult,
+      initialBlockers: selection.selectedBlockers,
+      initialRisks: selection.selectedRisks,
+      initialStages: selection.selectedStages,
+      initialTasks: selection.selectedTasks,
+    });
+    resetCreateForm();
+  };
 
   const handleCreateSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -107,12 +189,14 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
       purpose: newPurpose.trim() || 'Цель проекта уточняется',
       expectedOutcome: newOutcome.trim() || 'Целевой результат в работе',
       nextStep: newNextStep.trim() || 'Определить первый шаг',
+      currentState: newCurrentState.trim() || undefined,
+      nearestResult: newNearestResult.trim() || undefined,
+      initialBlockers: attachedBlockers,
+      initialRisks: attachedRisks,
+      initialStages: attachedStages,
+      initialTasks: attachedTasks,
     });
-    setNewName('');
-    setNewPurpose('');
-    setNewOutcome('');
-    setNewNextStep('');
-    setShowCreateForm(false);
+    resetCreateForm();
   };
 
   return (
@@ -138,89 +222,147 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
       {showCreateForm && (
         <form
           onSubmit={handleCreateSubmit}
-          className="bg-[var(--wf-surface)] border border-[var(--wf-accent)]/50 rounded-2xl p-4 sm:p-5 space-y-3"
+          className="bg-[var(--wf-surface)] border border-[var(--wf-accent)]/50 rounded-2xl p-4 sm:p-5 space-y-4"
         >
-          <h2 className="text-sm font-bold text-[var(--wf-ink)]">Создать проект</h2>
-          <div className="grid grid-cols-1 sm:grid-cols-4 gap-2.5">
-            <input
-              type="text"
-              value={newName}
-              onChange={(e) => setNewName(e.target.value)}
-              placeholder="Название проекта"
-              required
-              className="sm:col-span-2 h-10 px-3 rounded-xl border border-[var(--wf-border)] bg-[var(--wf-bg)] text-sm text-[var(--wf-ink)]"
-            />
-            <select
-              aria-label="Категория портфеля"
-              value={newCategory}
-              onChange={(e) => setNewCategory(e.target.value as PortfolioCategory)}
-              className="h-10 px-3 rounded-xl border border-[var(--wf-border)] bg-[var(--wf-bg)] text-xs text-[var(--wf-ink)]"
-            >
-              <option value="strategic">Стратегический</option>
-              <option value="operating">Действующий</option>
-              <option value="pilot">Пилот</option>
-              <option value="personal">Личное</option>
-            </select>
-            <select
-              aria-label="Статус проекта"
-              value={newStatus}
-              onChange={(e) => setNewStatus(e.target.value as ProjectStatus)}
-              className="h-10 px-3 rounded-xl border border-[var(--wf-border)] bg-[var(--wf-bg)] text-xs text-[var(--wf-ink)]"
-            >
-              <option value="active">Активен</option>
-              <option value="pilot">Пилот</option>
-              <option value="waiting">Ожидание</option>
-              <option value="later">На потом</option>
-              <option value="completed">Завершён</option>
-            </select>
-          </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-            <input
-              type="text"
-              value={newPurpose}
-              onChange={(e) => setNewPurpose(e.target.value)}
-              placeholder="Зачем проект (суть и цель)…"
-              className="h-10 px-3 rounded-xl border border-[var(--wf-border)] bg-[var(--wf-bg)] text-xs sm:text-sm text-[var(--wf-ink)]"
-            />
-            <input
-              type="text"
-              value={newOutcome}
-              onChange={(e) => setNewOutcome(e.target.value)}
-              placeholder="Ожидаемый измеримый результат…"
-              className="h-10 px-3 rounded-xl border border-[var(--wf-border)] bg-[var(--wf-bg)] text-xs sm:text-sm text-[var(--wf-ink)]"
-            />
-          </div>
-          <div className="grid grid-cols-1 sm:grid-cols-4 gap-2.5">
-            <input
-              type="text"
-              value={newNextStep}
-              onChange={(e) => setNewNextStep(e.target.value)}
-              placeholder="Ближайший конкретный шаг…"
-              className="sm:col-span-3 h-10 px-3 rounded-xl border border-[var(--wf-border)] bg-[var(--wf-bg)] text-xs sm:text-sm text-[var(--wf-ink)]"
-            />
-            <input
-              type="number"
-              min="1"
-              value={newPriority}
-              onChange={(e) => setNewPriority(e.target.value)}
-              placeholder="Приоритет"
-              className="h-10 px-3 rounded-xl border border-[var(--wf-border)] bg-[var(--wf-bg)] text-xs text-[var(--wf-ink)] tabular-nums"
-            />
-          </div>
-          <div className="flex gap-2">
-            <button
-              type="submit"
-              className="min-h-[40px] px-4 rounded-xl bg-[var(--wf-accent)] hover:bg-[var(--wf-accent-hover)] text-white text-xs font-semibold cursor-pointer"
-            >
-              Создать проект
-            </button>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-sm font-bold text-[var(--wf-ink)]">Создать проект</h2>
             <button
               type="button"
-              onClick={() => setShowCreateForm(false)}
-              className="min-h-[40px] px-3 rounded-xl border border-[var(--wf-border)] text-xs text-[var(--wf-muted)] cursor-pointer"
+              onClick={() => setShowAiArchitect((v) => !v)}
+              aria-expanded={showAiArchitect}
+              className="min-h-[34px] px-3 rounded-xl border border-[var(--wf-border)] bg-[var(--wf-bg)] hover:border-[var(--wf-accent)] text-xs font-semibold text-[var(--wf-accent-text)] flex items-center gap-1.5 cursor-pointer"
             >
-              Отмена
+              <Sparkles className="w-3.5 h-3.5" />
+              <span>{showAiArchitect ? 'Скрыть помощник Gemini' : 'Продумать с Gemini'}</span>
             </button>
+          </div>
+
+          {showAiArchitect && (
+            <ProjectAiPanel
+              mode="create"
+              portfolioContext={portfolioContext}
+              draft={{
+                name: newName || undefined,
+                portfolioCategory: newCategory,
+                status: newStatus,
+                priority: Number(newPriority) > 0 ? Number(newPriority) : undefined,
+                purpose: newPurpose || undefined,
+                expectedOutcome: newOutcome || undefined,
+                nextStep: newNextStep || undefined,
+              }}
+              onApplyCreateForm={handleApplyAiToForm}
+              onCreateDirectly={handleCreateDirectlyFromAi}
+              onClose={() => setShowAiArchitect(false)}
+            />
+          )}
+
+          {(attachedStages.length > 0 ||
+            attachedTasks.length > 0 ||
+            attachedRisks.length > 0 ||
+            attachedBlockers.length > 0) && (
+            <div className="rounded-xl border border-[var(--wf-accent)]/40 bg-[var(--wf-accent-soft)]/50 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--wf-ink)]">
+              <span>
+                К созданию прикреплено от Gemini: этапов — {attachedStages.length}, задач —{' '}
+                {attachedTasks.length}, рисков — {attachedRisks.length}, блокеров —{' '}
+                {attachedBlockers.length}
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  setAttachedStages([]);
+                  setAttachedTasks([]);
+                  setAttachedRisks([]);
+                  setAttachedBlockers([]);
+                }}
+                className="text-xs font-semibold text-[var(--wf-muted)] hover:text-[var(--wf-ink)] cursor-pointer"
+              >
+                Очистить
+              </button>
+            </div>
+          )}
+
+          <div className="space-y-3">
+            <div className="grid grid-cols-1 sm:grid-cols-4 gap-2.5">
+              <input
+                type="text"
+                value={newName}
+                onChange={(e) => setNewName(e.target.value)}
+                placeholder="Название проекта"
+                required
+                className="sm:col-span-2 h-10 px-3 rounded-xl border border-[var(--wf-border)] bg-[var(--wf-bg)] text-sm text-[var(--wf-ink)]"
+              />
+              <select
+                aria-label="Категория портфеля"
+                value={newCategory}
+                onChange={(e) => setNewCategory(e.target.value as PortfolioCategory)}
+                className="h-10 px-3 rounded-xl border border-[var(--wf-border)] bg-[var(--wf-bg)] text-xs text-[var(--wf-ink)]"
+              >
+                <option value="strategic">Стратегический</option>
+                <option value="operating">Действующий</option>
+                <option value="pilot">Пилот</option>
+                <option value="personal">Личное</option>
+              </select>
+              <select
+                aria-label="Статус проекта"
+                value={newStatus}
+                onChange={(e) => setNewStatus(e.target.value as ProjectStatus)}
+                className="h-10 px-3 rounded-xl border border-[var(--wf-border)] bg-[var(--wf-bg)] text-xs text-[var(--wf-ink)]"
+              >
+                <option value="active">Активен</option>
+                <option value="pilot">Пилот</option>
+                <option value="waiting">Ожидание</option>
+                <option value="later">На потом</option>
+                <option value="completed">Завершён</option>
+              </select>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <input
+                type="text"
+                value={newPurpose}
+                onChange={(e) => setNewPurpose(e.target.value)}
+                placeholder="Зачем проект (суть и цель)…"
+                className="h-10 px-3 rounded-xl border border-[var(--wf-border)] bg-[var(--wf-bg)] text-xs sm:text-sm text-[var(--wf-ink)]"
+              />
+              <input
+                type="text"
+                value={newOutcome}
+                onChange={(e) => setNewOutcome(e.target.value)}
+                placeholder="Ожидаемый измеримый результат…"
+                className="h-10 px-3 rounded-xl border border-[var(--wf-border)] bg-[var(--wf-bg)] text-xs sm:text-sm text-[var(--wf-ink)]"
+              />
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-4 gap-2.5">
+              <input
+                type="text"
+                value={newNextStep}
+                onChange={(e) => setNewNextStep(e.target.value)}
+                placeholder="Ближайший конкретный шаг…"
+                className="sm:col-span-3 h-10 px-3 rounded-xl border border-[var(--wf-border)] bg-[var(--wf-bg)] text-xs sm:text-sm text-[var(--wf-ink)]"
+              />
+              <input
+                type="number"
+                min="1"
+                value={newPriority}
+                onChange={(e) => setNewPriority(e.target.value)}
+                placeholder="Приоритет"
+                className="h-10 px-3 rounded-xl border border-[var(--wf-border)] bg-[var(--wf-bg)] text-xs text-[var(--wf-ink)] tabular-nums"
+              />
+            </div>
+            <div className="flex gap-2">
+              <button
+                type="submit"
+                className="min-h-[40px] px-4 rounded-xl bg-[var(--wf-accent)] hover:bg-[var(--wf-accent-hover)] text-white text-xs font-semibold cursor-pointer"
+              >
+                Создать проект
+              </button>
+              <button
+                type="button"
+                onClick={resetCreateForm}
+                className="min-h-[40px] px-3 rounded-xl border border-[var(--wf-border)] text-xs text-[var(--wf-muted)] cursor-pointer"
+              >
+                Отмена
+              </button>
+            </div>
           </div>
         </form>
       )}

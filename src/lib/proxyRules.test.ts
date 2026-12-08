@@ -62,9 +62,15 @@ test('validateYouGileProxyPath allows valid YouGile v2 routes and rejects traver
   assert.equal(validateYouGileProxyPath('auth/keys').ok, false);
 });
 
-test('validateGoogleCalendarPath allows only /calendar/* paths', () => {
+test('validateGoogleCalendarPath allows only /calendar/* paths including @ group IDs', () => {
   assert.equal(
     validateGoogleCalendarPath('calendar/ical/test/private-123/basic.ics').ok,
+    true
+  );
+  assert.equal(
+    validateGoogleCalendarPath(
+      'calendar/ical/vgei6t32sems8mpf2vja9ncvfo@group.calendar.google.com/private-abc/basic.ics'
+    ).ok,
     true
   );
   assert.equal(validateGoogleCalendarPath('o/oauth2/token').ok, false);

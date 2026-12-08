@@ -1,11 +1,12 @@
-import { validateYouGileProxyPath } from '../src/lib/proxyRules';
+import { validateYouGileProxyPath } from '../src/lib/proxyRules.js';
 
 const YOUGILE_API_BASE = 'https://ru.yougile.com/api-v2';
 const REQUEST_TIMEOUT_MS = 15_000;
 
 async function handleYouGileProxy(request: Request): Promise<Response> {
   const reqUrl = new URL(request.url);
-  const rawPath = reqUrl.searchParams.get('path') || '';
+  const rawPath =
+    reqUrl.searchParams.get('path') || reqUrl.pathname.replace(/^\/api\/yougile\/?/, '');
   const pathCheck = validateYouGileProxyPath(rawPath);
   if (!pathCheck.ok) {
     return Response.json({ error: pathCheck.error }, { status: 400 });
