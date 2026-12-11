@@ -1,17 +1,21 @@
 import React, { useMemo, useState } from 'react';
 import {
+  AlertTriangle,
   ArrowLeft,
   ArrowRight,
   Calendar,
   Check,
   CheckCircle2,
+  Compass,
   Edit3,
   Loader2,
   PlugZap,
   Plus,
   RefreshCw,
+  ShieldAlert,
   Sparkles,
   Trash2,
+  Users,
   X,
 } from 'lucide-react';
 import {
@@ -28,13 +32,23 @@ import {
   ProposedWeekSlot,
   WeeklyDispositionAction,
 } from '../lib/plannerRules';
+import {
+  buildWeeklySmartPlan,
+  detectPortfolioGapsAndBlockers,
+  getVerificationLabel,
+  rankPortfolioTasks,
+} from '../lib/smartPortfolioPlanner';
 import { YouGileSyncResult } from '../lib/yougileSync';
 import {
+  Commitment,
+  Dependency,
   InboxItem,
   IntegrationState,
   Meeting,
   Person,
+  PlannedPeriod,
   Project,
+  ProjectStage,
   ResultRecord,
   Task,
   User,
@@ -44,19 +58,24 @@ import {
 import { ConfirmActionRequest } from './ConfirmActionModal';
 
 interface WeeklyReviewViewProps {
-  initialMode?: 'review' | 'plan';
+  initialMode?: 'review' | 'plan' | 'smart';
   initialWeekOffset?: number;
   user: User;
   weeklyReview: WeeklyReview;
   tasks: Task[];
   inbox: InboxItem[];
   projects: Project[];
+  stages?: ProjectStage[];
+  dependencies?: Dependency[];
+  commitments?: Commitment[];
   people: Person[];
   meetings: Meeting[];
   results: ResultRecord[];
   integrations: IntegrationState[];
   yougileSyncing: boolean;
   onBack: () => void;
+  onSelectTask?: (task: Task) => void;
+  onPromoteTaskToPeriod?: (taskId: string, period: PlannedPeriod, dayKey?: WeekDayKey) => void;
   onDisposeIncompleteTask: (
     taskId: string,
     action: WeeklyDispositionAction,
@@ -106,12 +125,17 @@ export const WeeklyReviewView: React.FC<WeeklyReviewViewProps> = ({
   tasks,
   inbox,
   projects,
+  stages = [],
+  dependencies = [],
+  commitments = [],
   people,
   meetings,
   results,
   integrations,
   yougileSyncing,
   onBack,
+  onSelectTask,
+  onPromoteTaskToPeriod,
   onDisposeIncompleteTask,
   onAddManualResult,
   onCompleteWeeklyReview,
@@ -122,7 +146,11 @@ export const WeeklyReviewView: React.FC<WeeklyReviewViewProps> = ({
   onOpenIntegrations,
   onRequestConfirm,
 }) => {
-  const [mode, setMode] = useState<'review' | 'plan'>(initialMode);
+  const [mode, setMode] = useState<'review' | 'plan' | 'smart'>(initialMode);
+  const [smartGapFilter, setSmartGapFilter] = useState<
+    'all' | 'high' | 'stale_sample' | 'missing_owner' | 'hypothesis'
+  >('all');
+  const [showAllRanked, setShowAllRanked] = useState(false);
   const [reviewStepIdx, setReviewStepIdx] = useState(0);
   const [planStepIdx, setPlanStepIdx] = useState(0);
 
@@ -224,6 +252,40 @@ export const WeeklyReviewView: React.FC<WeeklyReviewViewProps> = ({
     });
   }, [alreadyPlannedTasks, meetings, planDays, proposedSlots, todayIso, user.workingDays]);
 
+  const rankedSmartTasks = useMemo(
+    () => rankPortfolioTasks({ tasks, projects, stages, people }),
+    [tasks, projects, stages, people]
+  );
+
+  const portfolioGaps = useMemo(
+    () => detectPortfolioGapsAndBlockers({ projects, stages, tasks, dependencies }),
+    [projects, stages, tasks, dependencies]
+  );
+
+  const smartPlan = useMemo(
+    () =>
+      buildWeeklySmartPlan({
+        projects,
+        stages,
+        tasks,
+        people,
+        dependencies,
+        commitments,
+        meetings,
+      }),
+    [projects, stages, tasks, people, dependencies, commitments, meetings]
+  );
+
+  const filteredGaps = useMemo(() => {
+    if (smartGapFilter === 'all') return portfolioGaps;
+    if (smartGapFilter === 'high') {
+      return portfolioGaps.filter(
+        (g) => g.severity === 'high' || g.kind === 'blocker' || g.kind === 'risk'
+      );
+    }
+    return portfolioGaps.filter((g) => g.kind === smartGapFilter);
+  }, [portfolioGaps, smartGapFilter]);
+
   const handleGenerateProposal = () => {
     const proposal = proposeNextWeekPlan({
       tasks,
@@ -275,7 +337,7 @@ export const WeeklyReviewView: React.FC<WeeklyReviewViewProps> = ({
           <span>К неделе</span>
         </button>
 
-        <div className="flex items-center gap-1 p-1 bg-[var(--wf-surface-muted)] rounded-xl">
+        <div className="flex flex-wrap items-center gap-1 p-1 bg-[var(--wf-surface-muted)] rounded-xl">
           <button
             type="button"
             onClick={() => setMode('review')}
@@ -299,6 +361,18 @@ export const WeeklyReviewView: React.FC<WeeklyReviewViewProps> = ({
             <Sparkles className="w-3.5 h-3.5 text-[var(--wf-accent-text)]" />
             <span>План (будущее)</span>
           </button>
+          <button
+            type="button"
+            onClick={() => setMode('smart')}
+            className={`min-h-[36px] px-3.5 py-1 rounded-lg text-xs font-semibold flex items-center gap-1.5 cursor-pointer ${
+              mode === 'smart'
+                ? 'bg-[var(--wf-surface)] text-[var(--wf-ink)] shadow-xs'
+                : 'text-[var(--wf-muted)] hover:text-[var(--wf-ink)]'
+            }`}
+          >
+            <Compass className="w-3.5 h-3.5 text-[var(--wf-accent-text)]" />
+            <span>Умный планировщик (карта 10.12)</span>
+          </button>
         </div>
       </div>
 
@@ -306,12 +380,18 @@ export const WeeklyReviewView: React.FC<WeeklyReviewViewProps> = ({
       <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-3">
         <div>
           <h1 className="text-xl sm:text-2xl font-bold text-[var(--wf-ink)]">
-            {mode === 'review' ? 'Итоги недели' : 'План будущей недели'}
+            {mode === 'review'
+              ? 'Итоги недели'
+              : mode === 'plan'
+                ? 'План будущей недели'
+                : 'Умный планировщик (раздел 05)'}
           </h1>
           <p className="text-xs text-[var(--wf-muted)] mt-0.5">
             {mode === 'review'
               ? `Закрываем факты и незавершённые дела · ${REVIEW_STEPS[reviewStepIdx]}`
-              : `Отбираем задачи, раскладываем по дням и фиксируем цели · ${PLAN_STEPS[planStepIdx]}`}
+              : mode === 'plan'
+                ? `Отбираем задачи, раскладываем по дням и фиксируем цели · ${PLAN_STEPS[planStepIdx]}`
+                : 'Рейтинг приоритетов по критическому пути, 5-секционный план недели и детектор белых пятен'}
           </p>
         </div>
 
@@ -338,7 +418,7 @@ export const WeeklyReviewView: React.FC<WeeklyReviewViewProps> = ({
               {reviewWeekLabel}
             </span>
           </div>
-        ) : (
+        ) : mode === 'plan' ? (
           <div className="flex items-center gap-1.5 p-1 bg-[var(--wf-surface)] border border-[var(--wf-border)] rounded-xl self-start sm:self-auto">
             {[
               { offset: 0 as const, label: 'Текущая' },
@@ -365,29 +445,35 @@ export const WeeklyReviewView: React.FC<WeeklyReviewViewProps> = ({
               {planWeekLabel}
             </span>
           </div>
+        ) : (
+          <div className="text-xs font-semibold text-[var(--wf-muted)] bg-[var(--wf-surface)] border border-[var(--wf-border)] rounded-xl px-3 py-2 self-start sm:self-auto tabular-nums">
+            {smartPlan.generatedAtLabel} · {rankedSmartTasks.length} открытых задач
+          </div>
         )}
       </div>
 
-      {/* Step Pills */}
-      <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-1">
-        {(mode === 'review' ? REVIEW_STEPS : PLAN_STEPS).map((label, idx) => {
-          const isActive = (mode === 'review' ? reviewStepIdx : planStepIdx) === idx;
-          return (
-            <button
-              key={label}
-              type="button"
-              onClick={() => (mode === 'review' ? setReviewStepIdx(idx) : setPlanStepIdx(idx))}
-              className={`min-h-[36px] px-3 py-1 rounded-xl border text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer ${
-                isActive
-                  ? 'bg-[var(--wf-nav-active-bg)] border-[var(--wf-nav-active-bg)] text-[var(--wf-nav-active-text)]'
-                  : 'bg-[var(--wf-surface)] border-[var(--wf-border)] text-[var(--wf-muted)] hover:text-[var(--wf-ink)]'
-              }`}
-            >
-              {label}
-            </button>
-          );
-        })}
-      </div>
+      {/* Step Pills (for review / plan modes) */}
+      {mode !== 'smart' && (
+        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-1">
+          {(mode === 'review' ? REVIEW_STEPS : PLAN_STEPS).map((label, idx) => {
+            const isActive = (mode === 'review' ? reviewStepIdx : planStepIdx) === idx;
+            return (
+              <button
+                key={label}
+                type="button"
+                onClick={() => (mode === 'review' ? setReviewStepIdx(idx) : setPlanStepIdx(idx))}
+                className={`min-h-[36px] px-3 py-1 rounded-xl border text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer ${
+                  isActive
+                    ? 'bg-[var(--wf-nav-active-bg)] border-[var(--wf-nav-active-bg)] text-[var(--wf-nav-active-text)]'
+                    : 'bg-[var(--wf-surface)] border-[var(--wf-border)] text-[var(--wf-muted)] hover:text-[var(--wf-ink)]'
+                }`}
+              >
+                {label}
+              </button>
+            );
+          })}
+        </div>
+      )}
 
       {/* =================== MODE 1: ИТОГИ НЕДЕЛИ =================== */}
       {mode === 'review' && (
@@ -1086,33 +1172,439 @@ export const WeeklyReviewView: React.FC<WeeklyReviewViewProps> = ({
         </>
       )}
 
+      {/* =================== MODE 3: УМНЫЙ ПЛАНИРОВЩИК (РАЗДЕЛ 05) =================== */}
+      {mode === 'smart' && (
+        <div className="space-y-5">
+          {/* KPI Summary Bar */}
+          <section
+            aria-label="Сводка умного планировщика"
+            className="grid grid-cols-2 sm:grid-cols-4 bg-[var(--wf-surface)] border border-[var(--wf-border)] rounded-2xl divide-y sm:divide-y-0 sm:divide-x divide-[var(--wf-border)]"
+          >
+            <div className="px-4 py-3">
+              <span className="text-[11px] font-medium text-[var(--wf-muted)] block">В фокусе приоритета</span>
+              <span className="text-lg font-bold text-[var(--wf-ink)] tabular-nums">
+                {rankedSmartTasks.length}
+              </span>
+              <span className="text-[11px] text-[var(--wf-muted)] ml-1.5">задач</span>
+            </div>
+            <div className="px-4 py-3">
+              <span className="text-[11px] font-medium text-[var(--wf-muted)] block">Обязательных результатов</span>
+              <span className="text-lg font-bold text-[var(--wf-accent-text)] tabular-nums">
+                {smartPlan.mandatoryResults.length}
+              </span>
+              <span className="text-[11px] text-[var(--wf-muted)] ml-1.5">на неделю</span>
+            </div>
+            <div className="px-4 py-3">
+              <span className="text-[11px] font-medium text-[var(--wf-muted)] block">Ожидания контрагентов</span>
+              <span className="text-lg font-bold text-[var(--wf-ink)] tabular-nums">
+                {smartPlan.expectedCounterpartyReplies.length}
+              </span>
+              <span className="text-[11px] text-[var(--wf-muted)] ml-1.5">пунктов</span>
+            </div>
+            <div className="px-4 py-3">
+              <span className="text-[11px] font-medium text-[var(--wf-muted)] block">Блокеры и гипотезы</span>
+              <span className="text-lg font-bold text-[var(--wf-warn-text)] tabular-nums">
+                {portfolioGaps.length}
+              </span>
+              <span className="text-[11px] text-[var(--wf-muted)] ml-1.5">сигналов</span>
+            </div>
+          </section>
+
+          {/* 1. Ranked Priority Queue */}
+          <section className="bg-[var(--wf-surface)] border border-[var(--wf-border)] rounded-2xl p-4 sm:p-5 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="text-sm font-bold text-[var(--wf-ink)]">
+                  Рейтинг приоритетов недели (Топ фокуса)
+                </h2>
+                <p className="text-xs text-[var(--wf-muted)] mt-0.5">
+                  Взвешивает ранг проекта (01–04), критический путь, просрочку от 07.12, статус выборки 08.12 и разблокировку общих банков
+                </p>
+              </div>
+              {rankedSmartTasks.length > 8 && (
+                <button
+                  type="button"
+                  onClick={() => setShowAllRanked((v) => !v)}
+                  className="min-h-[34px] px-3 rounded-lg border border-[var(--wf-border)] bg-[var(--wf-bg)] text-xs font-semibold text-[var(--wf-ink)] cursor-pointer"
+                >
+                  {showAllRanked ? 'Свернуть до топ-8' : `Показать все (${rankedSmartTasks.length})`}
+                </button>
+              )}
+            </div>
+
+            {rankedSmartTasks.length > 0 ? (
+              <div className="divide-y divide-[var(--wf-surface-muted)]">
+                {(showAllRanked ? rankedSmartTasks : rankedSmartTasks.slice(0, 8)).map((item, idx) => (
+                  <div
+                    key={item.task.id}
+                    className="py-3 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3"
+                  >
+                    <div className="min-w-0 space-y-1">
+                      <div className="flex flex-wrap items-center gap-2 text-[11px]">
+                        <span className="font-mono font-bold text-[var(--wf-accent-text)] tabular-nums">
+                          #{idx + 1} · {item.score.total} б.
+                        </span>
+                        <span className="font-semibold text-[var(--wf-muted)]">
+                          {item.project ? `${item.project.code ?? ''} ${item.project.name}`.trim() : 'Портфель'}
+                        </span>
+                        {item.task.directionCode && (
+                          <span className="font-mono text-[var(--wf-ink)]">{item.task.directionCode}</span>
+                        )}
+                        {item.task.externalId && (
+                          <span className="font-mono text-[var(--wf-muted)]">{item.task.externalId}</span>
+                        )}
+                        {item.isOverdue && (
+                          <span className="text-[var(--wf-danger-text)] font-semibold">
+                            Срок {item.task.originalDeadline}
+                          </span>
+                        )}
+                        {!item.isOverdue && item.isNeedsFreshnessCheck && (
+                          <span className="text-[var(--wf-warn-text)] font-semibold">
+                            YouGile от 08.12
+                          </span>
+                        )}
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => onSelectTask?.(item.task)}
+                        className="text-left text-sm font-semibold text-[var(--wf-ink)] hover:text-[var(--wf-accent-text)] transition-colors cursor-pointer"
+                      >
+                        {item.task.title}
+                      </button>
+
+                      <p className="text-xs text-[var(--wf-muted)]">
+                        Исполнитель: <strong className="text-[var(--wf-ink)]">{item.assigneeName}</strong> ·{' '}
+                        {item.score.reasons.slice(0, 3).join(' · ')}
+                        {' · '}
+                        <span>{getVerificationLabel(item.task.verificationStatus)}</span>
+                      </p>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                      {onPromoteTaskToPeriod && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => onPromoteTaskToPeriod(item.task.id, 'today')}
+                            className={`min-h-[34px] px-3 rounded-lg text-xs font-semibold cursor-pointer ${
+                              item.task.plannedPeriod === 'today'
+                                ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30'
+                                : 'bg-[var(--wf-accent)] hover:bg-[var(--wf-accent-hover)] text-white'
+                            }`}
+                          >
+                            {item.task.plannedPeriod === 'today' ? 'Уже в Сегодня' : 'В план сегодня'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => onPromoteTaskToPeriod(item.task.id, 'this_week')}
+                            className="min-h-[34px] px-3 rounded-lg border border-[var(--wf-border)] bg-[var(--wf-bg)] hover:bg-[var(--wf-surface-muted)] text-xs font-semibold text-[var(--wf-ink)] cursor-pointer"
+                          >
+                            На неделю
+                          </button>
+                        </>
+                      )}
+                      {onSelectTask && (
+                        <button
+                          type="button"
+                          onClick={() => onSelectTask(item.task)}
+                          className="min-h-[34px] px-2.5 rounded-lg border border-[var(--wf-border)] text-xs text-[var(--wf-muted)] hover:text-[var(--wf-ink)] cursor-pointer"
+                        >
+                          Открыть
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <p className="text-sm text-[var(--wf-muted)]">Открытых задач для ранжирования сейчас нет.</p>
+            )}
+          </section>
+
+          {/* 2. 5-Section Weekly Synthesis Plan */}
+          <section className="bg-[var(--wf-surface)] border border-[var(--wf-border)] rounded-2xl p-4 sm:p-5 space-y-4">
+            <div>
+              <h2 className="text-sm font-bold text-[var(--wf-ink)]">
+                5-секционный план недели (синтез карты)
+              </h2>
+              <p className="text-xs text-[var(--wf-muted)] mt-0.5">
+                Разделяет результаты недели, личный фокус Сергея, поручения команде, ответы контрагентов и точки актуализации
+              </p>
+            </div>
+
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+              {/* Section 1: Mandatory Weekly Results */}
+              <div className="p-3.5 rounded-xl bg-[var(--wf-bg)] border border-[var(--wf-border)] space-y-2.5">
+                <h3 className="text-xs font-bold text-[var(--wf-accent-text)] uppercase tracking-wide">
+                  1. Обязательные результаты недели ({smartPlan.mandatoryResults.length})
+                </h3>
+                {smartPlan.mandatoryResults.length > 0 ? (
+                  <ul className="space-y-2">
+                    {smartPlan.mandatoryResults.map((res) => (
+                      <li key={res.id} className="text-xs space-y-0.5 border-b border-[var(--wf-border)]/60 pb-2 last:border-0 last:pb-0">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-mono text-[11px] font-semibold text-[var(--wf-muted)]">
+                            {res.projectCode} · {res.directionCode}
+                          </span>
+                          <span className="text-[11px] font-semibold text-[var(--wf-accent-text)] tabular-nums">
+                            {res.score} б.
+                          </span>
+                        </div>
+                        <p className="font-semibold text-[var(--wf-ink)]">{res.title}</p>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="text-xs text-[var(--wf-muted)]">Нет критических результатов в работе.</p>
+                )}
+              </div>
+
+              {/* Section 2: Sergey's Actions */}
+              <div className="p-3.5 rounded-xl bg-[var(--wf-bg)] border border-[var(--wf-border)] space-y-2.5">
+                <h3 className="text-xs font-bold text-[var(--wf-ink)] uppercase tracking-wide">
+                  2. Действия Сергея ({smartPlan.sergeyActions.length})
+                </h3>
+                {smartPlan.sergeyActions.length > 0 ? (
+                  <ul className="space-y-2">
+                    {smartPlan.sergeyActions.map((item) => (
+                      <li
+                        key={item.task.id}
+                        className="text-xs flex items-start justify-between gap-2 border-b border-[var(--wf-border)]/60 pb-2 last:border-0 last:pb-0"
+                      >
+                        <div className="min-w-0">
+                          <p className="font-semibold text-[var(--wf-ink)]">
+                            {item.task.externalId ? `[${item.task.externalId}] ` : ''}
+                            {item.task.title}
+                          </p>
+                          <p className="text-[11px] text-[var(--wf-muted)]">
+                            {item.project?.name ?? 'Портфель'}
+                            {item.task.directionCode ? ` · ${item.task.directionCode}` : ''}
+                          </p>
+                        </div>
+                        {onPromoteTaskToPeriod && (
+                          <button
+                            type="button"
+                            onClick={() => onPromoteTaskToPeriod(item.task.id, 'today')}
+                            className="shrink-0 min-h-[28px] px-2.5 rounded-lg border border-[var(--wf-border)] bg-[var(--wf-surface)] text-[11px] font-semibold text-[var(--wf-ink)] hover:border-[var(--wf-accent)] cursor-pointer"
+                          >
+                            Сегодня
+                          </button>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="text-xs text-[var(--wf-muted)]">Личных задач Сергея в очереди нет.</p>
+                )}
+              </div>
+
+              {/* Section 3: Delegated by Team Member */}
+              <div className="p-3.5 rounded-xl bg-[var(--wf-bg)] border border-[var(--wf-border)] space-y-2.5">
+                <h3 className="text-xs font-bold text-[var(--wf-ink)] uppercase tracking-wide flex items-center gap-1.5">
+                  <Users className="w-3.5 h-3.5 text-[var(--wf-accent-text)]" />
+                  <span>3. Делегированные задачи по людям ({smartPlan.delegatedByPerson.length})</span>
+                </h3>
+                {smartPlan.delegatedByPerson.length > 0 ? (
+                  <div className="space-y-2.5">
+                    {smartPlan.delegatedByPerson.map((group) => (
+                      <div key={group.personId} className="space-y-1 border-b border-[var(--wf-border)]/60 pb-2 last:border-0 last:pb-0">
+                        <p className="text-xs font-bold text-[var(--wf-ink)]">
+                          {group.personName}{' '}
+                          <span className="font-normal text-[var(--wf-muted)]">· {group.personRole}</span>
+                        </p>
+                        <ul className="space-y-1 pl-2.5 border-l-2 border-[var(--wf-border)]">
+                          {group.tasks.map((item) => (
+                            <li key={item.task.id} className="text-xs text-[var(--wf-ink)]">
+                              <button
+                                type="button"
+                                onClick={() => onSelectTask?.(item.task)}
+                                className="text-left hover:text-[var(--wf-accent-text)] cursor-pointer"
+                              >
+                                {item.task.externalId ? `[${item.task.externalId}] ` : ''}
+                                {item.task.title}
+                              </button>
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="text-xs text-[var(--wf-muted)]">Нет делегированных задач на контроле.</p>
+                )}
+              </div>
+
+              {/* Section 4 & 5 Combined Column */}
+              <div className="space-y-4">
+                {/* Section 4: Expected Counterparty Replies */}
+                <div className="p-3.5 rounded-xl bg-[var(--wf-bg)] border border-[var(--wf-border)] space-y-2.5">
+                  <h3 className="text-xs font-bold text-[var(--wf-ink)] uppercase tracking-wide">
+                    4. Ожидаемые ответы контрагентов ({smartPlan.expectedCounterpartyReplies.length})
+                  </h3>
+                  {smartPlan.expectedCounterpartyReplies.length > 0 ? (
+                    <ul className="space-y-2">
+                      {smartPlan.expectedCounterpartyReplies.map((rep) => (
+                        <li key={rep.id} className="text-xs border-b border-[var(--wf-border)]/60 pb-2 last:border-0 last:pb-0">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-bold text-[var(--wf-ink)]">{rep.waitingOn}</span>
+                            <span
+                              className={`text-[11px] tabular-nums ${
+                                rep.isOverdue ? 'text-[var(--wf-danger-text)] font-semibold' : 'text-[var(--wf-muted)]'
+                              }`}
+                            >
+                              {rep.requestedAt}
+                            </span>
+                          </div>
+                          <p className="text-[var(--wf-muted)] mt-0.5">
+                            {rep.projectName}: {rep.expectedArtifact}
+                          </p>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <p className="text-xs text-[var(--wf-muted)]">Внешних ожиданий не зафиксировано.</p>
+                  )}
+                </div>
+
+                {/* Section 5: Sync Points & Clarifications */}
+                <div className="p-3.5 rounded-xl bg-[var(--wf-bg)] border border-[var(--wf-border)] space-y-2.5">
+                  <h3 className="text-xs font-bold text-[var(--wf-ink)] uppercase tracking-wide">
+                    5. Созвоны и точки актуализации ({smartPlan.syncPointsAndClarifications.length})
+                  </h3>
+                  {smartPlan.syncPointsAndClarifications.length > 0 ? (
+                    <ul className="space-y-2">
+                      {smartPlan.syncPointsAndClarifications.map((pt) => (
+                        <li key={pt.id} className="text-xs border-b border-[var(--wf-border)]/60 pb-2 last:border-0 last:pb-0">
+                          <p className="font-semibold text-[var(--wf-ink)]">{pt.title}</p>
+                          <p className="text-[11px] text-[var(--wf-muted)]">{pt.context}</p>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <p className="text-xs text-[var(--wf-muted)]">Точек синхронизации пока нет.</p>
+                  )}
+                </div>
+              </div>
+            </div>
+          </section>
+
+          {/* 3. Blocker, Hypothesis & White-Spot Detector */}
+          <section className="bg-[var(--wf-surface)] border border-[var(--wf-border)] rounded-2xl p-4 sm:p-5 space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+              <div>
+                <h2 className="text-sm font-bold text-[var(--wf-ink)] flex items-center gap-1.5">
+                  <ShieldAlert className="w-4 h-4 text-[var(--wf-warn-text)]" />
+                  <span>Детектор блокеров, гипотез и «белых пятен» ({filteredGaps.length})</span>
+                </h2>
+                <p className="text-xs text-[var(--wf-muted)] mt-0.5">
+                  Подсвечивает риск 7.99 / ДБО, незакрытую выборку YouGile от 08.12, направления без владельца и неподтверждённые тарифы
+                </p>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-1.5">
+              {[
+                { key: 'all' as const, label: `Все (${portfolioGaps.length})` },
+                { key: 'high' as const, label: 'Высокий риск / блокеры' },
+                { key: 'stale_sample' as const, label: 'Статус YouGile 08.12' },
+                { key: 'missing_owner' as const, label: 'Нет владельца' },
+                { key: 'hypothesis' as const, label: 'Гипотезы и тарифы' },
+              ].map((tab) => (
+                <button
+                  key={tab.key}
+                  type="button"
+                  onClick={() => setSmartGapFilter(tab.key)}
+                  className={`min-h-[34px] px-3 rounded-xl border text-xs font-semibold cursor-pointer ${
+                    smartGapFilter === tab.key
+                      ? 'bg-[var(--wf-nav-active-bg)] border-[var(--wf-nav-active-bg)] text-[var(--wf-nav-active-text)]'
+                      : 'bg-[var(--wf-bg)] border-[var(--wf-border)] text-[var(--wf-muted)] hover:text-[var(--wf-ink)]'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
+
+            {filteredGaps.length > 0 ? (
+              <div className="space-y-2.5">
+                {filteredGaps.map((gap) => (
+                  <div
+                    key={gap.id}
+                    className={`p-3.5 rounded-xl border flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 ${
+                      gap.severity === 'high'
+                        ? 'border-[var(--wf-danger-text)]/35 bg-[var(--wf-bg)]'
+                        : 'border-[var(--wf-border)] bg-[var(--wf-bg)]'
+                    }`}
+                  >
+                    <div className="min-w-0 space-y-1">
+                      <div className="flex flex-wrap items-center gap-2 text-[11px]">
+                        <span
+                          className={`font-bold flex items-center gap-1 ${
+                            gap.severity === 'high'
+                              ? 'text-[var(--wf-danger-text)]'
+                              : 'text-[var(--wf-warn-text)]'
+                          }`}
+                        >
+                          <AlertTriangle className="w-3.5 h-3.5" />
+                          <span>{gap.codeLabel}</span>
+                        </span>
+                        <span className="text-[var(--wf-muted)]">· {gap.projectName}</span>
+                      </div>
+                      <p className="text-sm font-semibold text-[var(--wf-ink)]">{gap.title}</p>
+                      <p className="text-xs text-[var(--wf-muted)]">
+                        {gap.detail} — <span className="text-[var(--wf-ink)]">{gap.suggestedAction}</span>
+                      </p>
+                    </div>
+
+                    {gap.linkedTaskId && onPromoteTaskToPeriod && (
+                      <button
+                        type="button"
+                        onClick={() => onPromoteTaskToPeriod(gap.linkedTaskId!, 'today')}
+                        className="min-h-[34px] px-3 rounded-lg border border-[var(--wf-accent)]/40 bg-[var(--wf-accent-soft)] text-[var(--wf-accent-text)] text-xs font-semibold shrink-0 self-start sm:self-auto cursor-pointer"
+                      >
+                        Взять на уточнение
+                      </button>
+                    )}
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <p className="text-sm text-[var(--wf-muted)]">По выбранному фильтру пробелов не найдено.</p>
+            )}
+          </section>
+        </div>
+      )}
+
       {/* Bottom Step Navigation */}
-      <div className="flex items-center justify-between pt-2">
-        <button
-          type="button"
-          disabled={(mode === 'review' ? reviewStepIdx : planStepIdx) === 0}
-          onClick={() =>
-            mode === 'review'
-              ? setReviewStepIdx((i) => Math.max(0, i - 1))
-              : setPlanStepIdx((i) => Math.max(0, i - 1))
-          }
-          className="min-h-[44px] px-4 rounded-xl border border-[var(--wf-border)] bg-[var(--wf-surface)] disabled:opacity-40 text-xs font-semibold text-[var(--wf-ink)] cursor-pointer"
-        >
-          Назад
-        </button>
-        <button
-          type="button"
-          disabled={(mode === 'review' ? reviewStepIdx : planStepIdx) === 2}
-          onClick={() =>
-            mode === 'review'
-              ? setReviewStepIdx((i) => Math.min(2, i + 1))
-              : setPlanStepIdx((i) => Math.min(2, i + 1))
-          }
-          className="min-h-[44px] px-4 rounded-xl bg-[var(--wf-nav-active-bg)] disabled:opacity-40 text-[var(--wf-nav-active-text)] text-xs font-semibold cursor-pointer"
-        >
-          Следующий шаг
-        </button>
-      </div>
+      {mode !== 'smart' && (
+        <div className="flex items-center justify-between pt-2">
+          <button
+            type="button"
+            disabled={(mode === 'review' ? reviewStepIdx : planStepIdx) === 0}
+            onClick={() =>
+              mode === 'review'
+                ? setReviewStepIdx((i) => Math.max(0, i - 1))
+                : setPlanStepIdx((i) => Math.max(0, i - 1))
+            }
+            className="min-h-[44px] px-4 rounded-xl border border-[var(--wf-border)] bg-[var(--wf-surface)] disabled:opacity-40 text-xs font-semibold text-[var(--wf-ink)] cursor-pointer"
+          >
+            Назад
+          </button>
+          <button
+            type="button"
+            disabled={(mode === 'review' ? reviewStepIdx : planStepIdx) === 2}
+            onClick={() =>
+              mode === 'review'
+                ? setReviewStepIdx((i) => Math.min(2, i + 1))
+                : setPlanStepIdx((i) => Math.min(2, i + 1))
+            }
+            className="min-h-[44px] px-4 rounded-xl bg-[var(--wf-nav-active-bg)] disabled:opacity-40 text-[var(--wf-nav-active-text)] text-xs font-semibold cursor-pointer"
+          >
+            Следующий шаг
+          </button>
+        </div>
+      )}
     </div>
   );
 };

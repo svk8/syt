@@ -150,6 +150,7 @@ export async function loadWorkspaceFromFirestore(
     })),
     loadCollection<Project>(uid, 'projects', (id, d) => ({
       id,
+      code: typeof d.code === 'string' ? d.code : undefined,
       name: String(d.name ?? ''),
       portfolioCategory: (d.portfolioCategory as Project['portfolioCategory']) ?? 'operating',
       priority: Number(d.priority ?? 1),
@@ -159,12 +160,20 @@ export async function loadWorkspaceFromFirestore(
       currentState: String(d.currentState ?? ''),
       nearestResult: String(d.nearestResult ?? ''),
       nextStep: String(d.nextStep ?? ''),
+      criticalPath: typeof d.criticalPath === 'string' ? d.criticalPath : undefined,
       blockers: Array.isArray(d.blockers) ? (d.blockers as string[]) : [],
       partnerIds: Array.isArray(d.partnerIds) ? (d.partnerIds as string[]) : [],
+      sharedResourceIds: Array.isArray(d.sharedResourceIds) ? (d.sharedResourceIds as string[]) : undefined,
       risks: Array.isArray(d.risks) ? (d.risks as Project['risks']) : [],
       economicsSummary: Array.isArray(d.economicsSummary)
         ? (d.economicsSummary as Project['economicsSummary'])
         : [],
+      modelOptions: Array.isArray(d.modelOptions)
+        ? (d.modelOptions as Project['modelOptions'])
+        : undefined,
+      corporateEntities: Array.isArray(d.corporateEntities)
+        ? (d.corporateEntities as Project['corporateEntities'])
+        : undefined,
       publicConstraints: Array.isArray(d.publicConstraints)
         ? (d.publicConstraints as string[])
         : undefined,
@@ -176,14 +185,23 @@ export async function loadWorkspaceFromFirestore(
     loadCollection<ProjectStage>(uid, 'stages', (id, d) => ({
       id,
       projectId: String(d.projectId ?? ''),
+      code: typeof d.code === 'string' ? d.code : undefined,
       title: String(d.title ?? ''),
+      description: typeof d.description === 'string' ? d.description : undefined,
       status: (d.status as ProjectStage['status']) ?? 'pending',
       order: Number(d.order ?? 1),
+      ownerName: typeof d.ownerName === 'string' ? d.ownerName : undefined,
+      expectedArtifact: typeof d.expectedArtifact === 'string' ? d.expectedArtifact : undefined,
+      isCriticalPath: typeof d.isCriticalPath === 'boolean' ? d.isCriticalPath : undefined,
+      sharedResourceIds: Array.isArray(d.sharedResourceIds) ? (d.sharedResourceIds as string[]) : undefined,
+      dependsOnCodes: Array.isArray(d.dependsOnCodes) ? (d.dependsOnCodes as string[]) : undefined,
+      verificationStatus: (d.verificationStatus as ProjectStage['verificationStatus']) ?? undefined,
       verifiedResult: typeof d.verifiedResult === 'string' ? d.verifiedResult : undefined,
     })),
     loadCollection<Task>(uid, 'tasks', (id, d) => ({
       id,
       externalId: typeof d.externalId === 'string' ? d.externalId : undefined,
+      directionCode: typeof d.directionCode === 'string' ? d.directionCode : undefined,
       title: String(d.title ?? ''),
       description: typeof d.description === 'string' ? d.description : undefined,
       nextStep: typeof d.nextStep === 'string' ? d.nextStep : undefined,
@@ -196,7 +214,9 @@ export async function loadWorkspaceFromFirestore(
       isMainResult: Boolean(d.isMainResult),
       isPersonal: Boolean(d.isPersonal),
       isNonUrgent: Boolean(d.isNonUrgent),
+      isClarificationTask: Boolean(d.isClarificationTask),
       originalDeadline: typeof d.originalDeadline === 'string' ? d.originalDeadline : undefined,
+      updatedAtLabel: typeof d.updatedAtLabel === 'string' ? d.updatedAtLabel : undefined,
       plannedPeriod: (d.plannedPeriod as Task['plannedPeriod']) ?? 'this_week',
       plannedDay: typeof d.plannedDay === 'string' ? (d.plannedDay as Task['plannedDay']) : undefined,
       actualCompletedAt: typeof d.actualCompletedAt === 'string' ? d.actualCompletedAt : undefined,
@@ -204,6 +224,8 @@ export async function loadWorkspaceFromFirestore(
       waitingOn: typeof d.waitingOn === 'string' ? d.waitingOn : undefined,
       delayReason: typeof d.delayReason === 'string' ? d.delayReason : undefined,
       expectedArtifact: typeof d.expectedArtifact === 'string' ? d.expectedArtifact : undefined,
+      expectedEffect: typeof d.expectedEffect === 'string' ? d.expectedEffect : undefined,
+      sharedResourceIds: Array.isArray(d.sharedResourceIds) ? (d.sharedResourceIds as string[]) : undefined,
       subtasks: Array.isArray(d.subtasks) ? (d.subtasks as Task['subtasks']) : [],
       dependencies: Array.isArray(d.dependencies) ? (d.dependencies as string[]) : [],
       source: (d.source as Task['source']) ?? 'user',
@@ -1054,5 +1076,162 @@ export async function restoreWorkspaceToFirestore(
     }
   }
 }
+
+export async function migratePortfolioInFirestore(
+  uid: string,
+  freshPortfolio: AppState
+): Promise<void> {
+  if (!isValidId(uid)) return;
+
+  const portfolioSubcollections = [
+    'projects',
+    'stages',
+    'partners',
+    'people',
+    'tasks',
+    'commitments',
+    'dependencies',
+    'decisions',
+    'evidence',
+    'inbox',
+    'bedrinCandidates',
+  ];
+
+  // Preserve financialRecords, meetings, goals, results, syncLogs, and user/private docs
+  const deleteRefs: ReturnType<typeof doc>[] = [];
+  await Promise.all(
+    portfolioSubcollections.map(async (sub) => {
+      try {
+        const q = query(collection(db, 'users', uid, sub), where('ownerId', '==', uid), limit(500));
+        const snap = await getDocs(q);
+        snap.docs.forEach((d) => deleteRefs.push(doc(db, 'users', uid, sub, d.id)));
+      } catch (error) {
+        handleFirestoreError(error, OperationType.LIST, `users/${uid}/${sub}`);
+      }
+    })
+  );
+
+  const BATCH_CHUNK = 400;
+  for (let i = 0; i < deleteRefs.length; i += BATCH_CHUNK) {
+    const chunk = deleteRefs.slice(i, i + BATCH_CHUNK);
+    const batch = writeBatch(db);
+    chunk.forEach((r) => batch.delete(r));
+    try {
+      await batch.commit();
+    } catch (error) {
+      handleFirestoreError(error, OperationType.DELETE, `users/${uid}`);
+    }
+  }
+
+  const ts = serverTimestamp();
+  const validProjects = (freshPortfolio.projects ?? []).filter((p) => p && isValidId(p.id));
+  const validProjectIds = new Set(validProjects.map((p) => p.id));
+  const safeProjRef = (pid: string | null | undefined) => (pid && validProjectIds.has(pid) ? pid : null);
+
+  interface WriteOp {
+    ref: ReturnType<typeof doc>;
+    data: Record<string, unknown>;
+  }
+  const writeOps: WriteOp[] = [];
+
+  for (const p of validProjects) {
+    writeOps.push({
+      ref: doc(db, 'users', uid, 'projects', p.id),
+      data: { ...toProjectPayload(uid, p), createdAt: ts, updatedAt: ts },
+    });
+  }
+  for (const s of freshPortfolio.stages ?? []) {
+    if (s && isValidId(s.id) && validProjectIds.has(s.projectId)) {
+      writeOps.push({
+        ref: doc(db, 'users', uid, 'stages', s.id),
+        data: { ...toStagePayload(uid, s), createdAt: ts, updatedAt: ts },
+      });
+    }
+  }
+  for (const person of freshPortfolio.people ?? []) {
+    if (person && isValidId(person.id)) {
+      writeOps.push({
+        ref: doc(db, 'users', uid, 'people', person.id),
+        data: { ...toPersonPayload(uid, person), createdAt: ts, updatedAt: ts },
+      });
+    }
+  }
+  for (const partner of freshPortfolio.partners ?? []) {
+    if (partner && isValidId(partner.id)) {
+      writeOps.push({
+        ref: doc(db, 'users', uid, 'partners', partner.id),
+        data: { ...toPartnerPayload(uid, partner), createdAt: ts, updatedAt: ts },
+      });
+    }
+  }
+  for (const t of freshPortfolio.tasks ?? []) {
+    if (t && isValidId(t.id)) {
+      writeOps.push({
+        ref: doc(db, 'users', uid, 'tasks', t.id),
+        data: { ...toTaskPayload(uid, { ...t, projectId: safeProjRef(t.projectId) }), createdAt: ts, updatedAt: ts },
+      });
+    }
+  }
+  for (const c of freshPortfolio.commitments ?? []) {
+    if (c && isValidId(c.id)) {
+      writeOps.push({
+        ref: doc(db, 'users', uid, 'commitments', c.id),
+        data: { ...toCommitmentPayload(uid, { ...c, projectId: safeProjRef(c.projectId) }), createdAt: ts, updatedAt: ts },
+      });
+    }
+  }
+  for (const d of freshPortfolio.dependencies ?? []) {
+    if (d && isValidId(d.id)) {
+      writeOps.push({
+        ref: doc(db, 'users', uid, 'dependencies', d.id),
+        data: { ...toDependencyPayload(uid, { ...d, projectId: safeProjRef(d.projectId) }), createdAt: ts, updatedAt: ts },
+      });
+    }
+  }
+  for (const dec of freshPortfolio.decisions ?? []) {
+    if (dec && isValidId(dec.id)) {
+      writeOps.push({
+        ref: doc(db, 'users', uid, 'decisions', dec.id),
+        data: { ...toDecisionPayload(uid, { ...dec, projectId: safeProjRef(dec.projectId) }), createdAt: ts, updatedAt: ts },
+      });
+    }
+  }
+  for (const ev of freshPortfolio.evidence ?? []) {
+    if (ev && isValidId(ev.id)) {
+      writeOps.push({
+        ref: doc(db, 'users', uid, 'evidence', ev.id),
+        data: { ...toEvidencePayload(uid, ev), createdAt: ts, updatedAt: ts },
+      });
+    }
+  }
+  for (const i of freshPortfolio.inbox ?? []) {
+    if (i && isValidId(i.id)) {
+      writeOps.push({
+        ref: doc(db, 'users', uid, 'inbox', i.id),
+        data: { ...toInboxItemPayload(uid, { ...i, suggestedProjectId: safeProjRef(i.suggestedProjectId) }), createdAt: ts, updatedAt: ts },
+      });
+    }
+  }
+  for (const bc of freshPortfolio.bedrinCandidates ?? []) {
+    if (bc && isValidId(bc.id)) {
+      writeOps.push({
+        ref: doc(db, 'users', uid, 'bedrinCandidates', bc.id),
+        data: { ...toBedrinCandidatePayload(uid, { ...bc, projectId: safeProjRef(bc.projectId) }), createdAt: ts, updatedAt: ts },
+      });
+    }
+  }
+
+  for (let i = 0; i < writeOps.length; i += BATCH_CHUNK) {
+    const chunk = writeOps.slice(i, i + BATCH_CHUNK);
+    const batch = writeBatch(db);
+    chunk.forEach((op) => batch.set(op.ref, op.data));
+    try {
+      await batch.commit();
+    } catch (error) {
+      handleFirestoreError(error, OperationType.WRITE, `users/${uid}`);
+    }
+  }
+}
+
 
 

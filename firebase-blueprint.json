@@ -212,7 +212,7 @@
         },
         "verificationStatus": {
           "type": "string",
-          "enum": ["confirmed", "hypothesis", "needs_update", "missing"],
+          "enum": ["confirmed", "agreement", "hypothesis", "needs_update", "missing"],
           "maxLength": 24
         },
         "createdAt": {
@@ -247,6 +247,10 @@
           "minLength": 1,
           "maxLength": 128,
           "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "code": {
+          "type": "string",
+          "maxLength": 24
         },
         "name": {
           "type": "string",
@@ -286,10 +290,17 @@
           "type": "string",
           "maxLength": 600
         },
+        "criticalPath": {
+          "type": "string",
+          "maxLength": 600
+        },
         "blockers": {
           "type": "array"
         },
         "partnerIds": {
+          "type": "array"
+        },
+        "sharedResourceIds": {
           "type": "array"
         },
         "risks": {
@@ -298,12 +309,18 @@
         "economicsSummary": {
           "type": "array"
         },
+        "modelOptions": {
+          "type": "array"
+        },
+        "corporateEntities": {
+          "type": "array"
+        },
         "publicConstraints": {
           "type": "array"
         },
         "verificationStatus": {
           "type": "string",
-          "enum": ["confirmed", "hypothesis", "needs_update", "missing"],
+          "enum": ["confirmed", "agreement", "hypothesis", "needs_update", "missing"],
           "maxLength": 24
         },
         "visibilityScope": {
@@ -367,10 +384,18 @@
           "maxLength": 128,
           "pattern": "^[a-zA-Z0-9_\\-]+$"
         },
+        "code": {
+          "type": "string",
+          "maxLength": 24
+        },
         "title": {
           "type": "string",
           "minLength": 1,
           "maxLength": 240
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 1000
         },
         "status": {
           "type": "string",
@@ -379,6 +404,28 @@
         },
         "order": {
           "type": "number"
+        },
+        "ownerName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "expectedArtifact": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "isCriticalPath": {
+          "type": "boolean"
+        },
+        "sharedResourceIds": {
+          "type": "array"
+        },
+        "dependsOnCodes": {
+          "type": "array"
+        },
+        "verificationStatus": {
+          "type": "string",
+          "enum": ["confirmed", "agreement", "hypothesis", "needs_update", "missing"],
+          "maxLength": 24
         },
         "verifiedResult": {
           "type": "string",
@@ -409,6 +456,10 @@
         "externalId": {
           "type": "string",
           "maxLength": 128
+        },
+        "directionCode": {
+          "type": "string",
+          "maxLength": 24
         },
         "title": {
           "type": "string",
@@ -458,9 +509,16 @@
         "isNonUrgent": {
           "type": "boolean"
         },
+        "isClarificationTask": {
+          "type": "boolean"
+        },
         "originalDeadline": {
           "type": "string",
           "maxLength": 32
+        },
+        "updatedAtLabel": {
+          "type": "string",
+          "maxLength": 64
         },
         "plannedPeriod": {
           "type": "string",
@@ -492,6 +550,13 @@
           "type": "string",
           "maxLength": 500
         },
+        "expectedEffect": {
+          "type": "string",
+          "maxLength": 400
+        },
+        "sharedResourceIds": {
+          "type": "array"
+        },
         "subtasks": {
           "type": "array"
         },
@@ -505,7 +570,7 @@
         },
         "verificationStatus": {
           "type": "string",
-          "enum": ["confirmed", "hypothesis", "needs_update", "missing"],
+          "enum": ["confirmed", "agreement", "hypothesis", "needs_update", "missing"],
           "maxLength": 24
         },
         "history": {
@@ -616,7 +681,7 @@
         },
         "verificationStatus": {
           "type": "string",
-          "enum": ["confirmed", "hypothesis", "needs_update", "missing"],
+          "enum": ["confirmed", "agreement", "hypothesis", "needs_update", "missing"],
           "maxLength": 24
         },
         "createdAt": {
@@ -949,7 +1014,7 @@
         "title": { "type": "string", "minLength": 1, "maxLength": 300 },
         "rationale": { "type": "string", "maxLength": 1200 },
         "decidedAt": { "type": "string", "maxLength": 40 },
-        "verificationStatus": { "type": "string", "enum": ["confirmed", "hypothesis", "needs_update", "missing"], "maxLength": 24 },
+        "verificationStatus": { "type": "string", "enum": ["confirmed", "agreement", "hypothesis", "needs_update", "missing"], "maxLength": 24 },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -964,7 +1029,7 @@
         "entityId": { "type": "string", "minLength": 1, "maxLength": 128 },
         "summary": { "type": "string", "minLength": 1, "maxLength": 800 },
         "observedDate": { "type": "string", "maxLength": 40 },
-        "verificationStatus": { "type": "string", "enum": ["confirmed", "hypothesis", "needs_update", "missing"], "maxLength": 24 },
+        "verificationStatus": { "type": "string", "enum": ["confirmed", "agreement", "hypothesis", "needs_update", "missing"], "maxLength": 24 },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },

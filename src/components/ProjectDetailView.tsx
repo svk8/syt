@@ -30,6 +30,8 @@ import {
   ProjectAiProposal,
 } from '../lib/projectAiRules';
 
+import { getVerificationLabel } from '../lib/smartPortfolioPlanner';
+
 interface ProjectDetailViewProps {
   project: Project;
   allProjects?: Project[];
@@ -54,9 +56,12 @@ interface ProjectDetailViewProps {
         | 'currentState'
         | 'nearestResult'
         | 'nextStep'
+        | 'criticalPath'
         | 'blockers'
         | 'risks'
         | 'economicsSummary'
+        | 'modelOptions'
+        | 'corporateEntities'
         | 'partnerIds'
       >
     >
@@ -65,7 +70,20 @@ interface ProjectDetailViewProps {
   onAddStage: (projectId: string, title: string) => void;
   onUpdateStage: (
     stageId: string,
-    patch: Partial<Pick<ProjectStage, 'title' | 'status' | 'verifiedResult'>>
+    patch: Partial<
+      Pick<
+        ProjectStage,
+        | 'code'
+        | 'title'
+        | 'description'
+        | 'status'
+        | 'ownerName'
+        | 'expectedArtifact'
+        | 'isCriticalPath'
+        | 'verificationStatus'
+        | 'verifiedResult'
+      >
+    >
   ) => void;
   onDeleteStage: (stageId: string) => void;
   onToggleProjectPartner: (projectId: string, partnerId: string) => void;
@@ -89,9 +107,11 @@ interface ProjectDetailViewProps {
 }
 
 type DetailTab = 'summary' | 'steps' | 'people' | 'money' | 'risks';
+type DirectionFilter = 'all' | 'critical' | 'blocked' | 'uncertain';
 
 const VERIFICATION_TEXT: Record<VerificationStatus, string> = {
   confirmed: 'Подтверждено',
+  agreement: 'Договорённость',
   hypothesis: 'Рабочая гипотеза',
   needs_update: 'Требует актуализации',
   missing: 'Данных пока нет',
@@ -160,11 +180,15 @@ export const ProjectDetailView: React.FC<ProjectDetailViewProps> = ({
   const [editingBlockerText, setEditingBlockerText] = useState('');
 
   // Stages & tasks
+  const [directionFilter, setDirectionFilter] = useState<DirectionFilter>('all');
   const [newStageTitle, setNewStageTitle] = useState('');
   const [editingStageId, setEditingStageId] = useState<string | null>(null);
   const [draftStageTitle, setDraftStageTitle] = useState('');
   const [draftStageStatus, setDraftStageStatus] = useState<ProjectStage['status']>('pending');
   const [draftStageResult, setDraftStageResult] = useState('');
+  const [draftStageOwnerName, setDraftStageOwnerName] = useState('');
+  const [draftStageArtifact, setDraftStageArtifact] = useState('');
+  const [draftStageVerif, setDraftStageVerif] = useState<VerificationStatus>('needs_update');
   const [newTaskTitle, setNewTaskTitle] = useState('');
 
   // Partners & people inside project
@@ -400,8 +424,31 @@ export const ProjectDetailView: React.FC<ProjectDetailViewProps> = ({
       title: draftStageTitle.trim(),
       status: draftStageStatus,
       verifiedResult: draftStageResult.trim() || undefined,
+      ownerName: draftStageOwnerName.trim() || undefined,
+      expectedArtifact: draftStageArtifact.trim() || undefined,
+      verificationStatus: draftStageVerif,
     });
     setEditingStageId(null);
+  };
+
+  const handleSelectInfraPayModel = (optionId: string) => {
+    if (!project.modelOptions) return;
+    const chosen = project.modelOptions.find((o) => o.id === optionId);
+    if (!chosen) return;
+    const updatedOptions = project.modelOptions.map((o) => ({
+      ...o,
+      status: (o.id === optionId ? 'selected' : 'candidate') as 'candidate' | 'selected' | 'rejected',
+      verificationStatus: (o.id === optionId ? 'agreement' : o.verificationStatus) as VerificationStatus,
+    }));
+    onUpdateProjectFields(project.id, {
+      modelOptions: updatedOptions,
+      nextStep: `Запустить детальную проверку модели: ${chosen.title} (${chosen.partnersLabel})`,
+    });
+    onAddDecision(
+      project.id,
+      `Зафиксирована целевая модель InfraPay: ${chosen.title}`,
+      `Партнёры: ${chosen.partnersLabel}. Ограничения: ${chosen.constraints}`
+    );
   };
 
   const handleAddTaskSubmit = (e: React.FormEvent) => {
@@ -551,7 +598,7 @@ export const ProjectDetailView: React.FC<ProjectDetailViewProps> = ({
             }`}
           >
             <Sparkles className="w-3.5 h-3.5" />
-            <span>{showAiPanel ? 'Скрыть Gemini' : 'Доработать с Gemini'}</span>
+            <span>{showAiPanel ? 'Скрыть Gemini' : 'Обсудить с Gemini'}</span>
           </button>
           <button
             type="button"
@@ -597,9 +644,15 @@ export const ProjectDetailView: React.FC<ProjectDetailViewProps> = ({
             {VERIFICATION_TEXT[project.verificationStatus]}
           </span>
           <span aria-hidden="true">·</span>
-          <span>Приоритет №{project.priority}</span>
+          <span className="tabular-nums">
+            {project.code ? `Проект ${project.code} · ` : ''}Приоритет №{project.priority}
+          </span>
           <span aria-hidden="true">·</span>
-          <span>{projectTasks.filter((t) => t.status !== 'done' && t.status !== 'closed').length} открытых дел</span>
+          <span className="tabular-nums">{projectStages.length} направлений</span>
+          <span aria-hidden="true">·</span>
+          <span className="tabular-nums">
+            {projectTasks.filter((t) => t.status !== 'done' && t.status !== 'closed').length} открытых дел
+          </span>
         </div>
 
         <h1 className="text-xl sm:text-2xl font-bold text-[var(--wf-ink)]">{project.name}</h1>
@@ -727,23 +780,28 @@ export const ProjectDetailView: React.FC<ProjectDetailViewProps> = ({
       </div>
 
       {showAiPanel && (
-        <ProjectAiPanel
-          mode="edit"
-          portfolioContext={portfolioContext}
-          currentProject={currentProjectSnapshot}
-          onApplyEditSelection={handleApplyAiSelection}
-          onCopyToManualEditor={handleCopyProposalToEditor}
-          onClose={() => setShowAiPanel(false)}
-        />
+        <section
+          aria-label="Обсуждение проекта с Gemini"
+          className="bg-[var(--wf-surface)] border border-[var(--wf-accent)]/45 rounded-2xl p-4 sm:p-5"
+        >
+          <ProjectAiPanel
+            mode="edit"
+            portfolioContext={portfolioContext}
+            currentProject={currentProjectSnapshot}
+            onApplyEditSelection={handleApplyAiSelection}
+            onCopyToManualEditor={handleCopyProposalToEditor}
+            onClose={() => setShowAiPanel(false)}
+          />
+        </section>
       )}
 
       {/* Sub-navigation Tabs */}
       <div className="flex items-center gap-1.5 p-1 bg-[var(--wf-surface-muted)] rounded-xl overflow-x-auto no-scrollbar">
         {[
           { key: 'summary', label: 'Суть' },
-          { key: 'steps', label: `Шаги (${projectTasks.length})` },
+          { key: 'steps', label: `Направления (${projectStages.length}) и задачи (${projectTasks.length})` },
           { key: 'people', label: `Люди и партнёры (${projectPartners.length})` },
-          { key: 'money', label: 'Деньги' },
+          { key: 'money', label: 'Экономика' },
           { key: 'risks', label: 'Риски и решения' },
         ].map((item) => (
           <button
@@ -765,6 +823,12 @@ export const ProjectDetailView: React.FC<ProjectDetailViewProps> = ({
           <section className="bg-[var(--wf-surface)] border border-[var(--wf-border)] rounded-2xl p-4 sm:p-5 space-y-3">
             <h2 className="text-sm font-bold text-[var(--wf-ink)]">Текущее состояние и блокеры</h2>
             <p className="text-sm text-[var(--wf-ink)] opacity-90">{project.currentState}</p>
+            {project.criticalPath && (
+              <div className="bg-[var(--wf-bg)] border border-[var(--wf-border)] rounded-xl px-3.5 py-2.5 text-xs">
+                <span className="font-semibold text-[var(--wf-accent-text)]">Критический путь: </span>
+                <span className="text-[var(--wf-ink)]">{project.criticalPath}</span>
+              </div>
+            )}
 
             {project.blockers.length > 0 && (
               <div className="space-y-2 pt-1">
@@ -848,10 +912,105 @@ export const ProjectDetailView: React.FC<ProjectDetailViewProps> = ({
             </form>
           </section>
 
+          {project.modelOptions && project.modelOptions.length > 0 && (
+            <section
+              aria-label="Сравнение 4 моделей InfraPay"
+              className="bg-[var(--wf-surface)] border border-[var(--wf-border)] rounded-2xl p-4 sm:p-5 space-y-3"
+            >
+              <div className="flex flex-wrap items-baseline justify-between gap-2">
+                <h2 className="text-sm font-bold text-[var(--wf-ink)]">
+                  Сравнительная матрица моделей ({project.modelOptions.length} варианта)
+                </h2>
+                <span className="text-xs text-[var(--wf-muted)]">
+                  Криптовалюта исключена из основной модели
+                </span>
+              </div>
+              <div className="divide-y divide-[var(--wf-border)] border border-[var(--wf-border)] rounded-xl overflow-hidden">
+                {project.modelOptions.map((opt) => {
+                  const isSelected = opt.status === 'selected';
+                  return (
+                    <div
+                      key={opt.id}
+                      className={`p-3.5 space-y-1.5 ${
+                        isSelected ? 'bg-[var(--wf-accent-soft)]/35' : 'bg-[var(--wf-bg)]'
+                      }`}
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <span className="text-xs font-bold text-[var(--wf-ink)]">{opt.title}</span>
+                          <span className="ml-2 text-[11px] text-[var(--wf-muted)]">
+                            · {opt.jurisdiction} · {getVerificationLabel(opt.verificationStatus)}
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => handleSelectInfraPayModel(opt.id)}
+                          className={`min-h-[32px] px-3 rounded-lg border text-xs font-semibold cursor-pointer ${
+                            isSelected
+                              ? 'bg-[var(--wf-nav-active-bg)] border-[var(--wf-nav-active-bg)] text-[var(--wf-nav-active-text)]'
+                              : 'bg-[var(--wf-surface)] border-[var(--wf-border)] text-[var(--wf-ink)] hover:border-[var(--wf-accent)]'
+                          }`}
+                        >
+                          {isSelected ? 'Выбрана целевой' : 'Зафиксировать как целевую'}
+                        </button>
+                      </div>
+                      <p className="text-xs text-[var(--wf-ink)] opacity-90">{opt.architecture}</p>
+                      <p className="text-[11px] text-[var(--wf-accent-text)] font-medium">
+                        Партнёры: {opt.partnersLabel}
+                      </p>
+                      <p className="text-[11px] text-[var(--wf-warn-text)]">
+                        Ограничения: {opt.constraints}
+                      </p>
+                    </div>
+                  );
+                })}
+              </div>
+            </section>
+          )}
+
+          {project.corporateEntities && project.corporateEntities.length > 0 && (
+            <section
+              aria-label="Юридические лица и риск-контуры ВЭД"
+              className="bg-[var(--wf-surface)] border border-[var(--wf-border)] rounded-2xl p-4 sm:p-5 space-y-3"
+            >
+              <div className="flex flex-wrap items-baseline justify-between gap-2">
+                <h2 className="text-sm font-bold text-[var(--wf-ink)]">
+                  Контуры и юридические лица ({project.corporateEntities.length})
+                </h2>
+                <span className="text-xs text-[var(--wf-muted)]">
+                  Разделение рискового контура «Инвест» и целевых контуров КР
+                </span>
+              </div>
+              <div className="divide-y divide-[var(--wf-border)] border border-[var(--wf-border)] rounded-xl overflow-hidden bg-[var(--wf-bg)]">
+                {project.corporateEntities.map((ent) => (
+                  <div key={ent.id} className="px-3.5 py-2.5 space-y-1">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 text-xs">
+                        <strong className="text-[var(--wf-ink)]">{ent.name}</strong>
+                        <span className="text-[var(--wf-muted)]">{ent.contour}</span>
+                      </div>
+                      <div className="flex items-center gap-2 text-[11px]">
+                        {ent.riskTag && (
+                          <span className="font-semibold text-[var(--wf-danger-text)] tabular-nums">
+                            {ent.riskTag}
+                          </span>
+                        )}
+                        <span className="text-[var(--wf-muted)]">
+                          {getVerificationLabel(ent.verificationStatus)}
+                        </span>
+                      </div>
+                    </div>
+                    <p className="text-xs text-[var(--wf-muted)]">{ent.statusLabel}</p>
+                  </div>
+                ))}
+              </div>
+            </section>
+          )}
+
           {project.pilotConfig && (
             <section className="bg-[var(--wf-surface)] border border-[var(--wf-border)] rounded-2xl p-4 sm:p-5 space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <h2 className="text-sm font-bold text-[var(--wf-ink)]">Контроль пилота</h2>
+                <h2 className="text-sm font-bold text-[var(--wf-ink)]">Контроль пилота карт</h2>
                 <span className="text-xs text-[var(--wf-accent-text)] font-medium">
                   {project.pilotConfig.startLabel} · {project.pilotConfig.durationLabel} · {project.pilotConfig.checkpointLabel}
                 </span>
@@ -863,16 +1022,18 @@ export const ProjectDetailView: React.FC<ProjectDetailViewProps> = ({
                   <strong className="text-[var(--wf-ink)]">{project.pilotConfig.teamMembers.join(', ')}</strong>
                 </div>
                 <div>
-                  <span className="text-[var(--wf-muted)] block">Продукты</span>
+                  <span className="text-[var(--wf-muted)] block">Линейка карт</span>
                   <strong className="text-[var(--wf-ink)]">{project.pilotConfig.products.join(', ')}</strong>
                 </div>
                 <div>
-                  <span className="text-[var(--wf-muted)] block">Бюджет старта</span>
-                  <strong className="text-[var(--wf-ink)] tabular-nums">до 15 000 ₽</strong>
+                  <span className="text-[var(--wf-muted)] block">Бюджет пилота</span>
+                  <strong className="text-[var(--wf-ink)] tabular-nums">
+                    до {project.pilotConfig.budgetLimitRub.toLocaleString('ru-RU')} ₽
+                  </strong>
                 </div>
                 <div>
-                  <span className="text-[var(--wf-muted)] block">Заявки сейчас</span>
-                  <strong className="text-[var(--wf-ink)] tabular-nums">0 заявок</strong>
+                  <span className="text-[var(--wf-muted)] block">Ориентир объёма</span>
+                  <strong className="text-[var(--wf-ink)] tabular-nums">60 карт (гипотеза)</strong>
                 </div>
               </div>
 
@@ -936,17 +1097,72 @@ export const ProjectDetailView: React.FC<ProjectDetailViewProps> = ({
         </div>
       )}
 
-      {tab === 'steps' && (
+      {tab === 'steps' && (() => {
+        const filteredStages = projectStages.filter((st) => {
+          if (directionFilter === 'critical') return Boolean(st.isCriticalPath);
+          if (directionFilter === 'blocked') {
+            return st.status === 'blocked' || st.verificationStatus === 'needs_update';
+          }
+          if (directionFilter === 'uncertain') {
+            const noOwner = !st.ownerName || st.ownerName.toLowerCase().includes('уточн') || st.ownerName.toLowerCase().includes('не назначен');
+            return (
+              noOwner ||
+              st.verificationStatus === 'hypothesis' ||
+              st.verificationStatus === 'missing'
+            );
+          }
+          return true;
+        });
+
+        const matchingStageIds = new Set(filteredStages.map((s) => s.id));
+        const filteredTasks =
+          directionFilter === 'all'
+            ? projectTasks
+            : projectTasks.filter((t) => (t.stageId ? matchingStageIds.has(t.stageId) : false));
+
+        return (
         <div className="space-y-4">
+          <div className="flex flex-wrap items-center gap-1.5">
+            {(
+              [
+                { key: 'all', label: `Все (${projectStages.length})` },
+                {
+                  key: 'critical',
+                  label: `Критический путь (${projectStages.filter((s) => s.isCriticalPath).length})`,
+                },
+                {
+                  key: 'blocked',
+                  label: `Блокеры / к актуализации (${
+                    projectStages.filter((s) => s.status === 'blocked' || s.verificationStatus === 'needs_update').length
+                  })`,
+                },
+                { key: 'uncertain', label: 'Гипотезы / нет владельца' },
+              ] as { key: DirectionFilter; label: string }[]
+            ).map((btn) => (
+              <button
+                key={btn.key}
+                type="button"
+                onClick={() => setDirectionFilter(btn.key)}
+                className={`min-h-[32px] px-3 rounded-lg border text-xs font-medium cursor-pointer transition-colors ${
+                  directionFilter === btn.key
+                    ? 'bg-[var(--wf-nav-active-bg)] border-[var(--wf-nav-active-bg)] text-[var(--wf-nav-active-text)]'
+                    : 'bg-[var(--wf-surface)] border-[var(--wf-border)] text-[var(--wf-muted)] hover:text-[var(--wf-ink)]'
+                }`}
+              >
+                {btn.label}
+              </button>
+            ))}
+          </div>
+
           <section className="bg-[var(--wf-surface)] border border-[var(--wf-border)] rounded-2xl p-4 sm:p-5 space-y-3">
-            <h2 className="text-sm font-bold text-[var(--wf-ink)]">Этапы (прогресс по реальным фактам)</h2>
+            <h2 className="text-sm font-bold text-[var(--wf-ink)]">Направления и этапы</h2>
 
             <form onSubmit={handleAddStageSubmit} className="flex gap-2">
               <input
                 type="text"
                 value={newStageTitle}
                 onChange={(e) => setNewStageTitle(e.target.value)}
-                placeholder="Добавить этап проекта…"
+                placeholder="Добавить направление или этап проекта…"
                 className="flex-1 h-10 px-3 rounded-xl border border-[var(--wf-border)] bg-[var(--wf-bg)] text-[var(--wf-ink)] text-sm"
               />
               <button
@@ -954,14 +1170,19 @@ export const ProjectDetailView: React.FC<ProjectDetailViewProps> = ({
                 className="min-h-[40px] px-3.5 rounded-xl border border-[var(--wf-border)] text-xs font-semibold text-[var(--wf-ink)] hover:bg-[var(--wf-bg)] flex items-center gap-1 cursor-pointer"
               >
                 <Plus className="w-4 h-4" />
-                <span>Этап</span>
+                <span>Добавить</span>
               </button>
             </form>
 
-            {projectStages.length > 0 ? (
+            {filteredStages.length > 0 ? (
               <div className="divide-y divide-[var(--wf-surface-muted)]">
-                {projectStages.map((st) => (
-                  <div key={st.id} className="py-2.5">
+                {filteredStages.map((st) => {
+                  const ownerUnclear =
+                    !st.ownerName ||
+                    st.ownerName.toLowerCase().includes('уточн') ||
+                    st.ownerName.toLowerCase().includes('не назначен');
+                  return (
+                  <div key={st.id} className="py-3">
                     {editingStageId === st.id ? (
                       <form onSubmit={(e) => handleSaveStageEdit(e, st.id)} className="space-y-2 bg-[var(--wf-bg)] p-3 rounded-xl">
                         <input
@@ -971,7 +1192,7 @@ export const ProjectDetailView: React.FC<ProjectDetailViewProps> = ({
                           required
                           className="w-full h-9 px-2.5 rounded-lg border border-[var(--wf-border)] bg-[var(--wf-surface)] text-xs text-[var(--wf-ink)]"
                         />
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                           <select
                             value={draftStageStatus}
                             onChange={(e) => setDraftStageStatus(e.target.value as ProjectStage['status'])}
@@ -985,9 +1206,36 @@ export const ProjectDetailView: React.FC<ProjectDetailViewProps> = ({
                           </select>
                           <input
                             type="text"
+                            value={draftStageOwnerName}
+                            onChange={(e) => setDraftStageOwnerName(e.target.value)}
+                            placeholder="Ответственный (имя)"
+                            className="h-9 px-2.5 rounded-lg border border-[var(--wf-border)] bg-[var(--wf-surface)] text-xs text-[var(--wf-ink)]"
+                          />
+                          <select
+                            value={draftStageVerif}
+                            onChange={(e) => setDraftStageVerif(e.target.value as VerificationStatus)}
+                            className="h-9 px-2.5 rounded-lg border border-[var(--wf-border)] bg-[var(--wf-surface)] text-xs text-[var(--wf-ink)]"
+                          >
+                            {Object.entries(VERIFICATION_TEXT).map(([k, lbl]) => (
+                              <option key={k} value={k}>
+                                {lbl}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                          <input
+                            type="text"
+                            value={draftStageArtifact}
+                            onChange={(e) => setDraftStageArtifact(e.target.value)}
+                            placeholder="Ожидаемый артефакт приёмки"
+                            className="h-9 px-2.5 rounded-lg border border-[var(--wf-border)] bg-[var(--wf-surface)] text-xs text-[var(--wf-ink)]"
+                          />
+                          <input
+                            type="text"
                             value={draftStageResult}
                             onChange={(e) => setDraftStageResult(e.target.value)}
-                            placeholder="Фактический результат (если есть)"
+                            placeholder="Подтверждённый факт результата (если есть)"
                             className="h-9 px-2.5 rounded-lg border border-[var(--wf-border)] bg-[var(--wf-surface)] text-xs text-[var(--wf-ink)]"
                           />
                         </div>
@@ -1012,15 +1260,44 @@ export const ProjectDetailView: React.FC<ProjectDetailViewProps> = ({
                                   : 'text-[var(--wf-muted)] opacity-40'
                             }`}
                           />
-                          <div>
+                          <div className="space-y-1 min-w-0">
                             <p className="text-sm font-medium text-[var(--wf-ink)]">
+                              {st.code && (
+                                <span className="font-mono text-xs font-semibold text-[var(--wf-accent-text)] mr-2 tabular-nums">
+                                  {st.code}
+                                </span>
+                              )}
                               {st.title}
-                              <span className="ml-2 text-xs text-[var(--wf-muted)] font-normal">
-                                ({STAGE_STATUS_LABELS[st.status]})
-                              </span>
                             </p>
+                            <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[11px] text-[var(--wf-muted)]">
+                              <span>{STAGE_STATUS_LABELS[st.status]}</span>
+                              {st.isCriticalPath && (
+                                <span className="font-semibold text-[var(--wf-accent-text)]">
+                                  · Критический путь
+                                </span>
+                              )}
+                              <span className={ownerUnclear ? 'text-[var(--wf-warn-text)] font-medium' : ''}>
+                                · Ответственный: {st.ownerName || 'Не назначен'}
+                              </span>
+                              {st.verificationStatus && (
+                                <span>· {getVerificationLabel(st.verificationStatus)}</span>
+                              )}
+                            </div>
+                            {st.description && (
+                              <p className="text-xs text-[var(--wf-muted)]">{st.description}</p>
+                            )}
+                            {st.expectedArtifact && (
+                              <p className="text-[11px] text-[var(--wf-ink)] opacity-85">
+                                Артефакт: {st.expectedArtifact}
+                              </p>
+                            )}
+                            {st.dependsOnCodes && st.dependsOnCodes.length > 0 && (
+                              <p className="text-[11px] text-[var(--wf-muted)] font-mono">
+                                Зависит от: {st.dependsOnCodes.join(', ')}
+                              </p>
+                            )}
                             {st.verifiedResult && (
-                              <p className="text-xs text-[var(--wf-accent-text)] mt-0.5">{st.verifiedResult}</p>
+                              <p className="text-xs text-[var(--wf-accent-text)]">{st.verifiedResult}</p>
                             )}
                           </div>
                         </div>
@@ -1032,6 +1309,9 @@ export const ProjectDetailView: React.FC<ProjectDetailViewProps> = ({
                               setDraftStageTitle(st.title);
                               setDraftStageStatus(st.status);
                               setDraftStageResult(st.verifiedResult ?? '');
+                              setDraftStageOwnerName(st.ownerName ?? '');
+                              setDraftStageArtifact(st.expectedArtifact ?? '');
+                              setDraftStageVerif(st.verificationStatus ?? 'needs_update');
                             }}
                             aria-label={`Редактировать этап «${st.title}»`}
                             className="w-7 h-7 rounded-lg border border-[var(--wf-border)] hover:bg-[var(--wf-bg)] text-[var(--wf-muted)] flex items-center justify-center cursor-pointer"
@@ -1042,9 +1322,9 @@ export const ProjectDetailView: React.FC<ProjectDetailViewProps> = ({
                             type="button"
                             onClick={() =>
                               onRequestConfirm({
-                                title: `Удалить этап «${st.title}»?`,
-                                description: 'Этап будет удалён из карточки проекта.',
-                                confirmLabel: 'Удалить этап',
+                                title: `Удалить направление «${st.title}»?`,
+                                description: 'Направление будет удалено из карточки проекта.',
+                                confirmLabel: 'Удалить',
                                 tone: 'danger',
                                 onConfirm: () => onDeleteStage(st.id),
                               })
@@ -1058,15 +1338,29 @@ export const ProjectDetailView: React.FC<ProjectDetailViewProps> = ({
                       </div>
                     )}
                   </div>
-                ))}
+                  );
+                })}
               </div>
             ) : (
-              <p className="text-sm text-[var(--wf-muted)]">Этапы ещё не сформированы.</p>
+              <div className="py-4 text-center space-y-1.5">
+                <p className="text-sm text-[var(--wf-muted)]">По текущему фильтру направлений нет.</p>
+                {directionFilter !== 'all' && (
+                  <button
+                    type="button"
+                    onClick={() => setDirectionFilter('all')}
+                    className="text-xs font-semibold text-[var(--wf-accent-text)] hover:underline cursor-pointer"
+                  >
+                    Сбросить фильтр
+                  </button>
+                )}
+              </div>
             )}
           </section>
 
           <section className="bg-[var(--wf-surface)] border border-[var(--wf-border)] rounded-2xl p-4 sm:p-5 space-y-3">
-            <h2 className="text-sm font-bold text-[var(--wf-ink)]">Задачи проекта</h2>
+            <h2 className="text-sm font-bold text-[var(--wf-ink)]">
+              Задачи проекта ({filteredTasks.length})
+            </h2>
             <form onSubmit={handleAddTaskSubmit} className="flex gap-2">
               <input
                 type="text"
@@ -1084,30 +1378,54 @@ export const ProjectDetailView: React.FC<ProjectDetailViewProps> = ({
               </button>
             </form>
 
-            {projectTasks.length > 0 ? (
+            {filteredTasks.length > 0 ? (
               <div className="divide-y divide-[var(--wf-surface-muted)]">
-                {projectTasks.map((t) => (
+                {filteredTasks.map((t) => (
                   <button
                     key={t.id}
                     type="button"
                     onClick={() => onSelectTask(t)}
-                    className="w-full py-3 text-left hover:bg-[var(--wf-bg)] cursor-pointer flex items-center justify-between gap-2"
+                    className="w-full py-3 text-left hover:bg-[var(--wf-bg)] cursor-pointer flex items-start justify-between gap-2 px-1 rounded-lg"
                   >
-                    <span className={`text-sm ${t.status === 'done' ? 'line-through text-[var(--wf-muted)]' : 'text-[var(--wf-ink)] font-medium'}`}>
-                      {t.title}
-                    </span>
+                    <div className="space-y-0.5 min-w-0">
+                      <p className={`text-sm ${t.status === 'done' ? 'line-through text-[var(--wf-muted)]' : 'text-[var(--wf-ink)] font-medium'}`}>
+                        {t.externalId && (
+                          <span className="font-mono text-xs font-semibold text-[var(--wf-accent-text)] mr-2 tabular-nums">
+                            {t.externalId}
+                          </span>
+                        )}
+                        {t.title}
+                      </p>
+                      <p className="text-[11px] text-[var(--wf-muted)] flex flex-wrap items-center gap-x-2">
+                        {t.directionCode && <span className="font-mono">{t.directionCode}</span>}
+                        <span>{getVerificationLabel(t.verificationStatus)}</span>
+                        {t.updatedAtLabel && <span>· {t.updatedAtLabel}</span>}
+                        {t.originalDeadline && (
+                          <span className="text-[var(--wf-warn-text)] tabular-nums">
+                            · Срок: {t.originalDeadline}
+                          </span>
+                        )}
+                      </p>
+                    </div>
                     <span className="text-xs text-[var(--wf-muted)] shrink-0">
-                      {t.status === 'done' ? 'Готово' : t.status === 'delegated' ? 'Поручено' : 'В работе'}
+                      {t.status === 'done'
+                        ? 'Готово'
+                        : t.status === 'delegated'
+                          ? 'Поручено'
+                          : t.status === 'waiting'
+                            ? 'Ожидание'
+                            : 'В работе'}
                     </span>
                   </button>
                 ))}
               </div>
             ) : (
-              <p className="text-sm text-[var(--wf-muted)]">Задач пока нет.</p>
+              <p className="text-sm text-[var(--wf-muted)]">Задач по выбранному фильтру пока нет.</p>
             )}
           </section>
         </div>
-      )}
+        );
+      })()}
 
       {tab === 'people' && (
         <div className="space-y-4">

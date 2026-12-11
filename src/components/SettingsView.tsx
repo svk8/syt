@@ -7,10 +7,12 @@ import {
   Clock,
   Eye,
   EyeOff,
+  Layers,
   Moon,
   Palette,
   Plug,
   Plus,
+  RefreshCw,
   Smartphone,
   Sparkles,
   Sun,
@@ -18,9 +20,17 @@ import {
   X,
 } from 'lucide-react';
 import { BRAND_VARIANTS, BrandLogo, BrandVariant } from './BrandLogo';
+import { ConfirmActionRequest } from './ConfirmActionModal';
+import { MainCardFrame } from './MainCardFrame';
 import { PWAInstallButton } from './PWAInstallButton';
 import { WEEK_DAYS } from '../data/seedData';
-import { PALETTE_PRESETS, PaletteId, ThemeMode } from '../lib/palettes';
+import {
+  MAIN_CARD_BORDER_PRESETS,
+  MainCardBorderStyle,
+  PALETTE_PRESETS,
+  PaletteId,
+  ThemeMode,
+} from '../lib/palettes';
 import { formatLeadMinutesLabel, REMINDER_LEAD_PRESETS } from '../lib/reminderRules';
 import { ReminderPreferences, WeekDayKey } from '../types/weekflow';
 
@@ -28,19 +38,26 @@ interface SettingsViewProps {
   themeMode: ThemeMode;
   paletteId: PaletteId;
   brandVariant: BrandVariant;
+  mainCardBorderStyle: MainCardBorderStyle;
   privateAmountsHidden: boolean;
   reviewDay: WeekDayKey;
   workingDays: WeekDayKey[];
   reminders: ReminderPreferences;
+  projectsCount?: number;
+  directionsCount?: number;
+  tasksCount?: number;
   onChangeThemeMode: (mode: ThemeMode) => void;
   onSelectPalette: (id: PaletteId) => void;
   onSelectBrandVariant: (variant: BrandVariant) => void;
+  onSelectMainCardBorderStyle: (style: MainCardBorderStyle) => void;
   onTogglePrivateHidden: () => void;
   onUpdateWorkspaceRhythm: (patch: { reviewDay?: WeekDayKey; workingDays?: WeekDayKey[] }) => void;
   onUpdateReminders: (patch: Partial<ReminderPreferences>) => void;
   onTestReminder?: () => void;
   onOpenPeopleDirectory: () => void;
   onOpenIntegrations: () => void;
+  onMigratePortfolioToDec10?: () => void;
+  onRequestConfirm?: (req: ConfirmActionRequest) => void;
   onBack: () => void;
 }
 
@@ -48,19 +65,26 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   themeMode,
   paletteId,
   brandVariant,
+  mainCardBorderStyle,
   privateAmountsHidden,
   reviewDay,
   workingDays,
   reminders,
+  projectsCount,
+  directionsCount,
+  tasksCount,
   onChangeThemeMode,
   onSelectPalette,
   onSelectBrandVariant,
+  onSelectMainCardBorderStyle,
   onTogglePrivateHidden,
   onUpdateWorkspaceRhythm,
   onUpdateReminders,
   onTestReminder,
   onOpenPeopleDirectory,
   onOpenIntegrations,
+  onMigratePortfolioToDec10,
+  onRequestConfirm,
   onBack,
 }) => {
   const [customMinutes, setCustomMinutes] = useState('');
@@ -222,6 +246,64 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   </div>
                   {isSelected && (
                     <Check className="w-4 h-4 text-[var(--wf-accent-text)] shrink-0" />
+                  )}
+                </div>
+                <p className="text-xs text-[var(--wf-muted)] leading-relaxed">
+                  {preset.description}
+                </p>
+              </button>
+            );
+          })}
+        </div>
+      </section>
+
+      {/* Main Card Border Shimmer Selection */}
+      <section className="bg-[var(--wf-surface)] border border-[var(--wf-border)] rounded-2xl p-4 sm:p-5 space-y-3.5">
+        <div className="flex items-center justify-between gap-2">
+          <div>
+            <h2 className="text-sm font-bold text-[var(--wf-ink)] flex items-center gap-1.5">
+              <Sparkles className="w-4 h-4 text-[var(--wf-accent-text)]" />
+              <span>Выделение карточки «Главное сегодня»</span>
+            </h2>
+            <p className="text-xs text-[var(--wf-muted)] mt-0.5">
+              Живой перелив контура автоматически подстраивается под выбранную палитру и тему
+            </p>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          {MAIN_CARD_BORDER_PRESETS.map((preset) => {
+            const isSelected = preset.id === mainCardBorderStyle;
+
+            return (
+              <button
+                key={preset.id}
+                type="button"
+                aria-pressed={isSelected}
+                onClick={() => onSelectMainCardBorderStyle(preset.id)}
+                className={`p-3.5 rounded-xl border text-left transition-colors cursor-pointer space-y-2.5 ${
+                  isSelected
+                    ? 'border-[var(--wf-accent)] bg-[var(--wf-accent-soft)]'
+                    : 'border-[var(--wf-border)] bg-[var(--wf-surface)] hover:bg-[var(--wf-bg)]'
+                }`}
+              >
+                <div className="bg-[var(--wf-bg)] rounded-xl p-2 pointer-events-none">
+                  <MainCardFrame borderStyle={preset.id} innerClassName="px-3 py-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-bold text-[var(--wf-accent-text)]">
+                        Главное сегодня
+                      </span>
+                      <span className="text-[10px] text-[var(--wf-muted)]">{preset.cycleLabel}</span>
+                    </div>
+                  </MainCardFrame>
+                </div>
+
+                <div className="flex items-start justify-between gap-2">
+                  <span className="text-sm font-bold text-[var(--wf-ink)] leading-snug">
+                    {preset.name}
+                  </span>
+                  {isSelected && (
+                    <Check className="w-4 h-4 text-[var(--wf-accent-text)] shrink-0 mt-0.5" />
                   )}
                 </div>
                 <p className="text-xs text-[var(--wf-muted)] leading-relaxed">
@@ -675,6 +757,59 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           </div>
         </div>
       </section>
+
+      {/* Portfolio Map Migration Section */}
+      {onMigratePortfolioToDec10 && (
+        <section className="bg-[var(--wf-surface)] border border-[var(--wf-border)] rounded-2xl p-4 sm:p-5 space-y-3">
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+            <div>
+              <h2 className="text-sm font-bold text-[var(--wf-ink)] flex items-center gap-1.5">
+                <Layers className="w-4 h-4 text-[var(--wf-accent-text)]" />
+                <span>Чистая стратегическая карта (без YouGile)</span>
+              </h2>
+              <p className="text-xs text-[var(--wf-muted)] mt-0.5">
+                Полностью очищает проекты и планирование от задач YouGile и переводит на чистые стратегические вехи
+              </p>
+            </div>
+            {projectsCount !== undefined && (
+              <span className="text-[11px] font-semibold text-[var(--wf-muted)] tabular-nums shrink-0">
+                Сейчас: {projectsCount} проектов · {directionsCount ?? 0} направл. · {tasksCount ?? 0} задач
+              </span>
+            )}
+          </div>
+
+          <div className="p-3 rounded-xl bg-[var(--wf-bg)] border border-[var(--wf-border)] text-xs space-y-1.5">
+            <p className="text-[var(--wf-ink)] font-medium">
+              Будут загружены: 4 чистых проекта (AlfaBroker, InfraPay, ВЭД, Карты B2C) с вехами и внутренними deliverables без внешних задач YouGile.
+            </p>
+            <p className="text-[var(--wf-muted)]">
+              Финансовые записи, календарь встреч, личные цели, палитра и рамка карточки сохраняются без изменений.
+            </p>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => {
+              if (onRequestConfirm) {
+                onRequestConfirm({
+                  title: 'Перейти на чистую карту без YouGile?',
+                  description:
+                    'Все старые проекты и задачи YouGile будут заменены на чистые стратегические вехи и внутренние задачи (AlfaBroker, InfraPay, ВЭД, Карты). Финансы, встречи и личные цели останутся нетронутыми.',
+                  confirmLabel: 'Загрузить чистый лист',
+                  tone: 'warning',
+                  onConfirm: onMigratePortfolioToDec10,
+                });
+              } else {
+                onMigratePortfolioToDec10();
+              }
+            }}
+            className="min-h-[42px] px-4 rounded-xl border border-[var(--wf-accent)]/40 bg-[var(--wf-accent-soft)] hover:opacity-90 text-xs font-semibold text-[var(--wf-accent-text)] inline-flex items-center gap-2 cursor-pointer"
+          >
+            <RefreshCw className="w-4 h-4" />
+            <span>Загрузить чистый лист без YouGile</span>
+          </button>
+        </section>
+      )}
 
       {/* PWA Install Section */}
       <section className="bg-[var(--wf-surface)] border border-[var(--wf-border)] rounded-2xl p-4 sm:p-5 space-y-3">

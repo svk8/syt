@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 import { AuthScreen } from './components/AuthScreen';
 import { BRAND_VARIANTS, BrandLogo, BrandVariant } from './components/BrandLogo';
+import { CardMockupsPreview } from './components/CardMockupsPreview';
 import { ConfirmActionModal, ConfirmActionRequest } from './components/ConfirmActionModal';
 import { IntegrationsView } from './components/IntegrationsView';
 import { MeetingModal } from './components/MeetingModal';
@@ -57,6 +58,7 @@ import {
   createSubDoc,
   deleteSubDoc,
   loadWorkspaceFromFirestore,
+  migratePortfolioInFirestore,
   replaceGoogleCalendarMeetingsInFirestore,
   restoreWorkspaceToFirestore,
   saveIntegrationSecretsToFirestore,
@@ -83,7 +85,13 @@ import {
   toTaskPayload,
 } from './lib/firestoreValidation';
 import { isSafeHttpUrl } from './lib/icalParser';
-import { PALETTE_PRESETS, PaletteId, ThemeMode } from './lib/palettes';
+import {
+  MAIN_CARD_BORDER_PRESETS,
+  MainCardBorderStyle,
+  PALETTE_PRESETS,
+  PaletteId,
+  ThemeMode,
+} from './lib/palettes';
 import {
   applyIncompleteDisposition,
   ProposedWeekSlot,
@@ -132,7 +140,7 @@ type SubView =
   | { type: 'project_detail'; projectId: string }
   | { type: 'people_partners' }
   | { type: 'waiting' }
-  | { type: 'weekly_review'; initialMode?: 'review' | 'plan'; targetOffset?: number }
+  | { type: 'weekly_review'; initialMode?: 'review' | 'plan' | 'smart'; targetOffset?: number }
   | { type: 'personal'; tab: 'goals' | 'money' }
   | { type: 'integrations' }
   | { type: 'settings' };
@@ -220,6 +228,13 @@ function saveLocalIntegrationMeta(provider: 'yougile' | 'google_calendar', patch
 }
 
 export default function App() {
+  const [showMockupsRoute, setShowMockupsRoute] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    const normalizedPath = window.location.pathname.replace(/\/+$/, '');
+    const params = new URLSearchParams(window.location.search);
+    return normalizedPath === '/mockups' || params.has('mockups');
+  });
+
   const isPreviewMode =
     typeof window !== 'undefined' &&
     new URLSearchParams(window.location.search).get('autostart') === '1';
@@ -299,6 +314,18 @@ export default function App() {
     }
     return 'sut';
   });
+  const [mainCardBorderStyle, setMainCardBorderStyle] = useState<MainCardBorderStyle>(() => {
+    try {
+      const saved = window.localStorage.getItem(
+        'weekflow_main_card_border'
+      ) as MainCardBorderStyle | null;
+      return MAIN_CARD_BORDER_PRESETS.some((p) => p.id === saved)
+        ? (saved as MainCardBorderStyle)
+        : 'dual-pulse';
+    } catch {
+      return 'dual-pulse';
+    }
+  });
 
   useEffect(() => {
     const brandName = BRAND_VARIANTS.find((b) => b.id === brandVariant)?.name || 'Суть';
@@ -330,6 +357,14 @@ export default function App() {
       // ignore storage errors
     }
   }, [paletteId, themeMode]);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem('weekflow_main_card_border', mainCardBorderStyle);
+    } catch {
+      // ignore storage errors
+    }
+  }, [mainCardBorderStyle]);
 
   useEffect(() => {
     if (!toast) return;
@@ -864,6 +899,19 @@ export default function App() {
       window.clearInterval(intervalId);
     };
   }, [workspaceStatus, notify]);
+
+  if (showMockupsRoute) {
+    return (
+      <CardMockupsPreview
+        onBackToApp={() => {
+          if (typeof window !== 'undefined') {
+            window.history.replaceState({}, '', '/');
+          }
+          setShowMockupsRoute(false);
+        }}
+      />
+    );
+  }
 
   if (fatalError) {
     throw fatalError;
@@ -1649,21 +1697,63 @@ export default function App() {
 
   const handleUpdateStage = (
     stageId: string,
-    patch: Partial<Pick<ProjectStage, 'title' | 'status' | 'verifiedResult'>>
+    patch: Partial<
+      Pick<
+        ProjectStage,
+        | 'code'
+        | 'title'
+        | 'description'
+        | 'status'
+        | 'ownerName'
+        | 'expectedArtifact'
+        | 'isCriticalPath'
+        | 'verificationStatus'
+        | 'verifiedResult'
+      >
+    >
   ) => {
+    const cleanPatch: typeof patch = { ...patch };
     const firestorePatch: Record<string, unknown> = {};
-    if (patch.title !== undefined) firestorePatch.title = clampStr(patch.title, FIELD_LIMITS.stageTitleMax);
-    if (patch.status !== undefined) firestorePatch.status = patch.status;
-    if ('verifiedResult' in patch) firestorePatch.verifiedResult = clampStr(patch.verifiedResult ?? '', FIELD_LIMITS.projectShortMax);
+    if (cleanPatch.code !== undefined) {
+      cleanPatch.code = clampStr(cleanPatch.code, 24);
+      firestorePatch.code = cleanPatch.code;
+    }
+    if (cleanPatch.title !== undefined) {
+      cleanPatch.title = clampStr(cleanPatch.title, FIELD_LIMITS.stageTitleMax);
+      firestorePatch.title = cleanPatch.title;
+    }
+    if (cleanPatch.description !== undefined) {
+      cleanPatch.description = clampStr(cleanPatch.description, 1000);
+      firestorePatch.description = cleanPatch.description;
+    }
+    if (cleanPatch.status !== undefined) firestorePatch.status = cleanPatch.status;
+    if (cleanPatch.ownerName !== undefined) {
+      cleanPatch.ownerName = clampStr(cleanPatch.ownerName, 120);
+      firestorePatch.ownerName = cleanPatch.ownerName;
+    }
+    if (cleanPatch.expectedArtifact !== undefined) {
+      cleanPatch.expectedArtifact = clampStr(cleanPatch.expectedArtifact, 500);
+      firestorePatch.expectedArtifact = cleanPatch.expectedArtifact;
+    }
+    if (cleanPatch.isCriticalPath !== undefined) {
+      firestorePatch.isCriticalPath = Boolean(cleanPatch.isCriticalPath);
+    }
+    if (cleanPatch.verificationStatus !== undefined) {
+      firestorePatch.verificationStatus = cleanPatch.verificationStatus;
+    }
+    if ('verifiedResult' in cleanPatch) {
+      cleanPatch.verifiedResult = clampStr(cleanPatch.verifiedResult ?? '', FIELD_LIMITS.projectShortMax);
+      firestorePatch.verifiedResult = cleanPatch.verifiedResult;
+    }
 
     setState((prev) => ({
       ...prev,
-      stages: prev.stages.map((s) => (s.id === stageId ? { ...s, ...patch } : s)),
+      stages: prev.stages.map((s) => (s.id === stageId ? { ...s, ...cleanPatch } : s)),
     }));
     persist(async (activeUid) => {
       await updateSubDocFields(activeUid, 'stages', stageId, firestorePatch);
     });
-    notify('Этап обновлён');
+    notify('Направление обновлено');
   };
 
   const handleDeleteStage = (stageId: string) => {
@@ -2238,6 +2328,80 @@ export default function App() {
     notify('Резервная копия успешно восстановлена');
   };
 
+  const handleMigratePortfolioToDec10 = () => {
+    const freshPortfolioState: AppState = {
+      ...state,
+      projects: INITIAL_APP_STATE.projects,
+      stages: INITIAL_APP_STATE.stages,
+      tasks: INITIAL_APP_STATE.tasks,
+      partners: INITIAL_APP_STATE.partners,
+      people: INITIAL_APP_STATE.people,
+      dependencies: INITIAL_APP_STATE.dependencies,
+      decisions: INITIAL_APP_STATE.decisions,
+      commitments: INITIAL_APP_STATE.commitments,
+      evidence: INITIAL_APP_STATE.evidence,
+      inbox: INITIAL_APP_STATE.inbox,
+      bedrinCandidates: INITIAL_APP_STATE.bedrinCandidates,
+      weeklyReview: INITIAL_APP_STATE.weeklyReview,
+    };
+
+    setState(freshPortfolioState);
+    if (subView.type === 'project_detail') {
+      setSubView({ type: 'none' });
+      setActiveTab('projects');
+    }
+
+    if (canSync && uid) {
+      void migratePortfolioInFirestore(uid, freshPortfolioState).catch((err) => {
+        notify(`Ошибка облачной миграции: ${(err as Error)?.message || 'проверьте доступ'}`);
+      });
+    }
+
+    handleAddSyncLog({
+      provider: 'backup',
+      timestamp: formatNowTimestampRu(),
+      status: 'ok',
+      message: `Загружена единая карта проектов от 10.12.2026: ${INITIAL_APP_STATE.projects.length} проекта, ${INITIAL_APP_STATE.stages.length} направления, ${INITIAL_APP_STATE.tasks.length} задач.`,
+    });
+
+    notify('Портфель обновлён по единой карте от 10.12.2026');
+  };
+
+  const handlePromoteTaskToPeriod = (
+    taskId: string,
+    period: PlannedPeriod,
+    dayKey?: WeekDayKey
+  ) => {
+    const target = state.tasks.find((t) => t.id === taskId);
+    if (!target || target.status === 'closed') return;
+    const resolvedDay = period === 'today' ? dayKey ?? getTodayKey() : dayKey ?? target.plannedDay;
+    const updated = rescheduleTaskPlan(
+      target,
+      period,
+      resolvedDay,
+      period === 'today' ? 'Выбрано в план Сегодня из Умного планировщика' : 'Запланировано на неделю из Умного планировщика'
+    );
+    const nextStatus =
+      period === 'today' && (updated.status === 'inbox' || updated.status === 'in_progress')
+        ? 'today'
+        : updated.status;
+    const finalTask: Task = { ...updated, status: nextStatus };
+
+    setState((prev) => ({
+      ...prev,
+      tasks: prev.tasks.map((t) => (t.id === taskId ? finalTask : t)),
+    }));
+    persist(async (activeUid) => {
+      await updateSubDocFields(activeUid, 'tasks', taskId, {
+        status: finalTask.status,
+        plannedPeriod: finalTask.plannedPeriod,
+        plannedDay: finalTask.plannedDay ?? null,
+        history: finalTask.history,
+      });
+    });
+    notify(period === 'today' ? 'Задача добавлена в «Сегодня»' : 'Задача поставлена в план недели');
+  };
+
   const handleImportCalendarMeetings = (incomingMeetings: Meeting[]) => {
     setState((prev) => {
       const nonGcal = prev.meetings.filter((m) => m.source !== 'google_calendar');
@@ -2484,6 +2648,12 @@ export default function App() {
                   FIELD_LIMITS.projectShortMax
                 );
               }
+              if (clampedPatch.criticalPath !== undefined) {
+                clampedPatch.criticalPath = clampStr(
+                  clampedPatch.criticalPath,
+                  FIELD_LIMITS.projectShortMax
+                );
+              }
               if (clampedPatch.blockers) {
                 clampedPatch.blockers = clampedPatch.blockers.slice(0, FIELD_LIMITS.arraySmallMax);
               }
@@ -2495,6 +2665,12 @@ export default function App() {
                   0,
                   FIELD_LIMITS.arraySmallMax
                 );
+              }
+              if (clampedPatch.modelOptions) {
+                clampedPatch.modelOptions = clampedPatch.modelOptions.slice(0, 10);
+              }
+              if (clampedPatch.corporateEntities) {
+                clampedPatch.corporateEntities = clampedPatch.corporateEntities.slice(0, 15);
               }
 
               setState((prev) => ({
@@ -2679,12 +2855,17 @@ export default function App() {
           tasks={state.tasks}
           inbox={state.inbox}
           projects={state.projects}
+          stages={state.stages}
+          dependencies={state.dependencies}
+          commitments={state.commitments}
           people={state.people}
           meetings={state.meetings}
           results={state.results}
           integrations={state.integrations}
           yougileSyncing={yougileSyncing}
           onBack={() => setSubView({ type: 'none' })}
+          onSelectTask={(t) => setSelectedTaskId(t.id)}
+          onPromoteTaskToPeriod={handlePromoteTaskToPeriod}
           onDisposeIncompleteTask={(taskId, action: WeeklyDispositionAction, options) => {
             const target = state.tasks.find((t) => t.id === taskId);
             if (!target || target.status === 'closed') return;
@@ -2937,6 +3118,7 @@ export default function App() {
           themeMode={themeMode}
           paletteId={paletteId}
           brandVariant={brandVariant}
+          mainCardBorderStyle={mainCardBorderStyle}
           privateAmountsHidden={state.user.privateAmountsHidden}
           reviewDay={state.user.reviewDay}
           workingDays={state.user.workingDays}
@@ -2944,6 +3126,10 @@ export default function App() {
           onChangeThemeMode={setThemeMode}
           onSelectPalette={setPaletteId}
           onSelectBrandVariant={handleSelectBrandVariant}
+          onSelectMainCardBorderStyle={(style) => {
+            setMainCardBorderStyle(style);
+            notify('Выделение карточки «Главное сегодня» обновлено');
+          }}
           onTogglePrivateHidden={() => {
             const nextHidden = !state.user.privateAmountsHidden;
             setState((prev) => ({
@@ -2993,6 +3179,11 @@ export default function App() {
           }}
           onOpenPeopleDirectory={() => setSubView({ type: 'people_partners' })}
           onOpenIntegrations={() => setSubView({ type: 'integrations' })}
+          projectsCount={state.projects.length}
+          directionsCount={state.stages.length}
+          tasksCount={state.tasks.length}
+          onMigratePortfolioToDec10={handleMigratePortfolioToDec10}
+          onRequestConfirm={setConfirmRequest}
           onBack={() => setSubView({ type: 'none' })}
         />
       );
@@ -3021,6 +3212,7 @@ export default function App() {
               setSubView({ type: 'weekly_review', initialMode: mode, targetOffset: offset })
             }
             onOpenVoiceCapture={() => setVoiceOpen(true)}
+            mainCardBorderStyle={mainCardBorderStyle}
           />
         );
       case 'week':
@@ -3049,6 +3241,7 @@ export default function App() {
         return (
           <ProjectsView
             projects={state.projects}
+            stages={state.stages}
             partners={state.partners}
             people={state.people}
             tasks={state.tasks}
@@ -3067,6 +3260,9 @@ export default function App() {
             onAddPerson={handleAddPerson}
             onUpdatePerson={handleUpdatePerson}
             onDeletePerson={handleDeletePerson}
+            onOpenSmartPlanner={() =>
+              setSubView({ type: 'weekly_review', initialMode: 'smart' })
+            }
             onRequestConfirm={setConfirmRequest}
           />
         );

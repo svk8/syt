@@ -5,10 +5,19 @@ import path from 'path';
 import {defineConfig} from 'vite';
 import {VitePWA} from 'vite-plugin-pwa';
 import {validateCalendarProxyUrl} from './src/lib/proxyRules';
-import {validateProjectAiRequest} from './src/lib/projectAiRules';
-import {generateProjectProposal} from './src/server/projectArchitect';
+import {
+  validateProjectAiRequest,
+  validateProjectAiSpeakRequest,
+} from './src/lib/projectAiRules';
+import {
+  assembleProjectFromDiscussion,
+  chatAboutProject,
+  generateProjectProposal,
+  refineAssembledProposal,
+  synthesizeProjectSpeech,
+} from './src/server/projectArchitect';
 
-const MAX_AI_BODY_BYTES = 64 * 1024;
+const MAX_AI_BODY_BYTES = 4 * 1024 * 1024;
 
 function readIncomingJsonBody(req: any, maxBytes: number): Promise<unknown> {
   return new Promise((resolve, reject) => {
@@ -17,7 +26,7 @@ function readIncomingJsonBody(req: any, maxBytes: number): Promise<unknown> {
     req.on('data', (chunk: Buffer) => {
       total += chunk.length;
       if (total > maxBytes) {
-        reject(Object.assign(new Error('Слишком большой размер запроса к AI-архитектору'), { statusCode: 413 }));
+        reject(Object.assign(new Error('Слишком большой размер запроса или аудиозаписи к AI-архитектору'), { statusCode: 413 }));
         req.destroy();
         return;
       }
@@ -50,11 +59,69 @@ function createProjectAiMiddleware() {
 
     try {
       const rawBody = await readIncomingJsonBody(req, MAX_AI_BODY_BYTES);
+      const action =
+        rawBody && typeof rawBody === 'object'
+          ? (rawBody as Record<string, unknown>).action
+          : undefined;
+
+      if (action === 'speak') {
+        const speakCheck = validateProjectAiSpeakRequest(rawBody);
+        if (!speakCheck.ok) {
+          res.statusCode = 400;
+          res.setHeader('Content-Type', 'application/json');
+          res.end(JSON.stringify({ error: speakCheck.error }));
+          return;
+        }
+        const tts = await synthesizeProjectSpeech(speakCheck.data);
+        res.statusCode = tts.ok ? 200 : tts.status;
+        res.setHeader('Content-Type', 'application/json');
+        res.setHeader('Cache-Control', 'no-store');
+        res.end(
+          JSON.stringify(
+            tts.ok ? { audioBase64: tts.audioBase64, mimeType: tts.mimeType } : { error: tts.error }
+          )
+        );
+        return;
+      }
+
       const validation = validateProjectAiRequest(rawBody);
       if (!validation.ok) {
         res.statusCode = 400;
         res.setHeader('Content-Type', 'application/json');
         res.end(JSON.stringify({ error: validation.error }));
+        return;
+      }
+
+      if (validation.data.action === 'chat') {
+        const chatted = await chatAboutProject(validation.data);
+        res.statusCode = chatted.ok ? 200 : chatted.status;
+        res.setHeader('Content-Type', 'application/json');
+        res.setHeader('Cache-Control', 'no-store');
+        res.end(
+          JSON.stringify(chatted.ok ? { result: chatted.result } : { error: chatted.error })
+        );
+        return;
+      }
+
+      if (validation.data.action === 'assemble') {
+        const assembled = await assembleProjectFromDiscussion(validation.data);
+        res.statusCode = assembled.ok ? 200 : assembled.status;
+        res.setHeader('Content-Type', 'application/json');
+        res.setHeader('Cache-Control', 'no-store');
+        res.end(
+          JSON.stringify(assembled.ok ? { proposal: assembled.proposal } : { error: assembled.error })
+        );
+        return;
+      }
+
+      if (validation.data.action === 'refine') {
+        const refined = await refineAssembledProposal(validation.data);
+        res.statusCode = refined.ok ? 200 : refined.status;
+        res.setHeader('Content-Type', 'application/json');
+        res.setHeader('Cache-Control', 'no-store');
+        res.end(
+          JSON.stringify(refined.ok ? { result: refined.result } : { error: refined.error })
+        );
         return;
       }
 
@@ -186,7 +253,7 @@ export default defineConfig(() => {
         },
         workbox: {
           maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
-          navigateFallbackDenylist: [/^\/api\//],
+          navigateFallbackDenylist: [/^\/api\//, /^\/mockups\.html$/],
           globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
           runtimeCaching: [
             {

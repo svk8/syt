@@ -8,6 +8,7 @@ export type DataSource =
 
 export type VerificationStatus =
   | 'confirmed'
+  | 'agreement'
   | 'hypothesis'
   | 'needs_update'
   | 'missing';
@@ -102,10 +103,38 @@ export interface Goal {
 export interface ProjectStage {
   id: string;
   projectId: string;
+  code?: string;
   title: string;
+  description?: string;
   status: 'pending' | 'in_progress' | 'done' | 'blocked';
   order: number;
+  ownerName?: string;
+  expectedArtifact?: string;
+  isCriticalPath?: boolean;
+  sharedResourceIds?: string[];
+  dependsOnCodes?: string[];
+  verificationStatus?: VerificationStatus;
   verifiedResult?: string;
+}
+
+export interface ProjectModelOption {
+  id: string;
+  title: string;
+  jurisdiction: string;
+  architecture: string;
+  partnersLabel: string;
+  constraints: string;
+  status: 'candidate' | 'selected' | 'rejected';
+  verificationStatus: VerificationStatus;
+}
+
+export interface ProjectCorporateEntity {
+  id: string;
+  name: string;
+  contour: string;
+  riskTag?: string;
+  statusLabel: string;
+  verificationStatus: VerificationStatus;
 }
 
 export interface PilotConfig {
@@ -131,6 +160,7 @@ export interface PilotConfig {
 
 export interface Project {
   id: string;
+  code?: string;
   name: string;
   portfolioCategory: PortfolioCategory;
   priority: number;
@@ -140,8 +170,10 @@ export interface Project {
   currentState: string;
   nearestResult: string;
   nextStep: string;
+  criticalPath?: string;
   blockers: string[];
   partnerIds: string[];
+  sharedResourceIds?: string[];
   risks: {
     id: string;
     title: string;
@@ -154,6 +186,8 @@ export interface Project {
     value: string;
     verificationStatus: VerificationStatus;
   }[];
+  modelOptions?: ProjectModelOption[];
+  corporateEntities?: ProjectCorporateEntity[];
   publicConstraints?: string[];
   verificationStatus: VerificationStatus;
   visibilityScope: VisibilityScope;
@@ -177,6 +211,7 @@ export interface TaskHistoryEntry {
 export interface Task {
   id: string;
   externalId?: string;
+  directionCode?: string;
   title: string;
   description?: string;
   nextStep?: string;
@@ -189,7 +224,9 @@ export interface Task {
   isMainResult?: boolean;
   isPersonal?: boolean;
   isNonUrgent?: boolean;
+  isClarificationTask?: boolean;
   originalDeadline?: string;
+  updatedAtLabel?: string;
   plannedPeriod: PlannedPeriod;
   plannedDay?: WeekDayKey;
   actualCompletedAt?: string;
@@ -197,6 +234,8 @@ export interface Task {
   waitingOn?: string;
   delayReason?: string;
   expectedArtifact?: string;
+  expectedEffect?: string;
+  sharedResourceIds?: string[];
   subtasks: Subtask[];
   dependencies: string[];
   source: DataSource;

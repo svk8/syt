@@ -211,3 +211,63 @@ export const PALETTE_PRESETS: PalettePreset[] = [
     },
   },
 ];
+
+export type MainCardBorderStyle =
+  | 'dual-pulse'
+  | 'corner-arc'
+  | 'beam'
+  | 'pearl'
+  | 'comet'
+  | 'halo';
+
+export interface MainCardBorderPreset {
+  id: MainCardBorderStyle;
+  name: string;
+  description: string;
+  cycleLabel: string;
+}
+
+export const MAIN_CARD_BORDER_PRESETS: MainCardBorderPreset[] = [
+  {
+    id: 'dual-pulse',
+    name: 'Двойная световая волна',
+    description:
+      'Два симметричных светлых блика в оттенках палитры спокойно движутся навстречу друг другу по контуру.',
+    cycleLabel: '8.1 сек',
+  },
+  {
+    id: 'corner-arc',
+    name: 'Диагональный перелив противоположных углов',
+    description:
+      'Прямые грани спокойные, а две мягкие цветные дуги скользят через противоположные углы рамки.',
+    cycleLabel: '11 сек',
+  },
+  {
+    id: 'beam',
+    name: 'Световой луч по контуру (border-beam)',
+    description:
+      'По тонкой нейтральной рамке плавно скользит один мягкий акцентный луч.',
+    cycleLabel: '7.5 сек',
+  },
+  {
+    id: 'pearl',
+    name: 'Перламутровый многоцветный перелив',
+    description:
+      'Тонкий благородный перелив с мятным и ледяным отблеском поверх оттенков текущей палитры.',
+    cycleLabel: '9.5 сек',
+  },
+  {
+    id: 'comet',
+    name: 'Одиночная комета с тающим шлейфом',
+    description:
+      'Один аккуратный акцентный штрих с мягко затухающим хвостом плавно обходит карточку.',
+    cycleLabel: '9.0 сек',
+  },
+  {
+    id: 'halo',
+    name: 'Дышащий световой ореол контура',
+    description:
+      'Спокойный акцентный контур с мягким синхронным «дыханием» внешнего сияния по всему периметру.',
+    cycleLabel: '6.0 сек',
+  },
+];

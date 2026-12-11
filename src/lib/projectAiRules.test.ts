@@ -2,8 +2,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   buildProjectFieldDiff,
+  normalizeAudioMimeType,
+  sanitizeProjectAiChatResult,
   sanitizeProjectAiProposal,
+  sanitizeProjectAiRefineResult,
   validateProjectAiRequest,
+  validateProjectAiSpeakRequest,
 } from './projectAiRules';
 import { FIELD_LIMITS } from './firestoreValidation';
 
@@ -31,6 +35,83 @@ test('validateProjectAiRequest requires project snapshot in edit mode', () => {
     brief: 'Пересобери этапы',
   });
   assert.equal(res.ok, false);
+});
+
+test('validateProjectAiRequest accepts voice audio in chat action without text brief', () => {
+  const res = validateProjectAiRequest({
+    action: 'chat',
+    mode: 'create',
+    brief: '',
+    audio: {
+      dataBase64: 'AAAA',
+      mimeType: 'audio/webm;codecs=opus',
+    },
+    speakReply: true,
+  });
+  assert.equal(res.ok, true);
+  if (res.ok) {
+    assert.equal(res.data.action, 'chat');
+    assert.equal(res.data.audio?.mimeType, 'audio/webm');
+    assert.equal(res.data.audio?.dataBase64, 'AAAA');
+    assert.equal(res.data.speakReply, true);
+  }
+});
+
+test('validateProjectAiRequest validates assemble and refine requirements', () => {
+  assert.equal(
+    validateProjectAiRequest({ action: 'assemble', mode: 'create', brief: '' }).ok,
+    false
+  );
+  assert.equal(
+    validateProjectAiRequest({
+      action: 'assemble',
+      mode: 'create',
+      brief: '',
+      messages: [{ role: 'user', text: 'Запустить биллинг', source: 'voice' }],
+    }).ok,
+    true
+  );
+  assert.equal(
+    validateProjectAiRequest({
+      action: 'refine',
+      mode: 'create',
+      brief: 'Поставь статус Пилот',
+    }).ok,
+    false
+  );
+  assert.equal(
+    validateProjectAiRequest({
+      action: 'refine',
+      mode: 'create',
+      brief: 'Поставь статус Пилот',
+      currentProposal: { name: 'Биллинг' },
+    }).ok,
+    true
+  );
+});
+
+test('validateProjectAiRequest rejects unsupported audio mime type', () => {
+  const res = validateProjectAiRequest({
+    action: 'chat',
+    mode: 'create',
+    brief: '',
+    audio: {
+      dataBase64: 'AAAA',
+      mimeType: 'video/mp4',
+    },
+  });
+  assert.equal(res.ok, false);
+  assert.equal(normalizeAudioMimeType('audio/mp4;codecs=mp4a.40.2'), 'audio/mp4');
+});
+
+test('validateProjectAiSpeakRequest validates and clamps text and voiceName', () => {
+  assert.equal(validateProjectAiSpeakRequest({ text: '   ' }).ok, false);
+  const okRes = validateProjectAiSpeakRequest({ text: '  Привет,   мир! ', voiceName: 'UnknownVoice' });
+  assert.equal(okRes.ok, true);
+  if (okRes.ok) {
+    assert.equal(okRes.data.text, 'Привет, мир!');
+    assert.equal(okRes.data.voiceName, 'Kore');
+  }
 });
 
 test('sanitizeProjectAiProposal enforces enums, field limits, and deduplication', () => {
@@ -68,6 +149,45 @@ test('sanitizeProjectAiProposal enforces enums, field limits, and deduplication'
   assert.equal(proposal.risks[0].level, 'medium');
   assert.equal(proposal.risks[1].level, 'high');
   assert.deepEqual(proposal.firstTasks, ['Составить список 10 клиентов', 'Подготовить 1-страничный оффер']);
+});
+
+test('sanitizeProjectAiChatResult and sanitizeProjectAiRefineResult normalize responses cleanly', () => {
+  const chatRes = sanitizeProjectAiChatResult(
+    {
+      assistantReply: 'Отлично, понял идею. Какой горизонт запуска и бюджет?',
+      agreedBrief: {
+        titleHint: 'Биллинг для партнёров',
+        goal: 'Автоматизировать расчёты',
+        horizon: '3 недели',
+        constraints: ['Без найма', 'без найма'],
+        nextMove: 'Согласовать тарифы',
+      },
+      openQuestions: ['Бюджет', 'бюджет', 'Ответственный'],
+      readyToAssemble: false,
+    },
+    undefined,
+    'Хочу запустить биллинг для партнёров'
+  );
+
+  assert.equal(chatRes.transcript, 'Хочу запустить биллинг для партнёров');
+  assert.equal(chatRes.agreedBrief.titleHint, 'Биллинг для партнёров');
+  assert.deepEqual(chatRes.agreedBrief.constraints, ['Без найма']);
+  assert.deepEqual(chatRes.openQuestions, ['Бюджет', 'Ответственный']);
+  assert.equal(chatRes.readyToAssemble, false);
+
+  const refineRes = sanitizeProjectAiRefineResult(
+    {
+      assistantReply: 'Перевёл статус в Пилот и обновил первый шаг.',
+      proposal: {
+        name: 'Биллинг для партнёров',
+        status: 'pilot',
+      },
+    },
+    undefined,
+    'Поставь статус Пилот'
+  );
+  assert.equal(refineRes.transcript, 'Поставь статус Пилот');
+  assert.equal(refineRes.proposal.status, 'pilot');
 });
 
 test('buildProjectFieldDiff returns only modified fields with readable labels', () => {

@@ -76,3 +76,280 @@
   -ms-overflow-style: none;
   scrollbar-width: none;
 }
+
+/* Subtle corner accent animations for «Главное сегодня» */
+@keyframes wfBeaconRipple {
+  0% {
+    transform: scale(0.9);
+    opacity: 0.55;
+  }
+  70% {
+    transform: scale(2.7);
+    opacity: 0;
+  }
+  100% {
+    transform: scale(2.7);
+    opacity: 0;
+  }
+}
+
+@keyframes wfSlowSpin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes wfSlowSpinReverse {
+  from {
+    transform: rotate(360deg);
+  }
+  to {
+    transform: rotate(0deg);
+  }
+}
+
+@keyframes wfCornerGlint {
+  0%,
+  100% {
+    transform: scale(0.92) rotate(0deg);
+    opacity: 0.48;
+  }
+  50% {
+    transform: scale(1.08) rotate(14deg);
+    opacity: 0.95;
+  }
+}
+
+@keyframes wfCornerAura {
+  0%,
+  100% {
+    opacity: 0.35;
+  }
+  50% {
+    opacity: 0.78;
+  }
+}
+
+@keyframes wfBracketBreath {
+  0%,
+  100% {
+    transform: scale(0.9);
+    opacity: 0.5;
+  }
+  50% {
+    transform: scale(1.15);
+    opacity: 1;
+  }
+}
+
+.wf-anim-beacon-ring {
+  animation: wfBeaconRipple 3.2s cubic-bezier(0.2, 0.7, 0.3, 1) infinite;
+}
+
+.wf-anim-beacon-ring-delay {
+  animation: wfBeaconRipple 3.2s cubic-bezier(0.2, 0.7, 0.3, 1) 1.1s infinite;
+}
+
+.wf-anim-reticle-outer {
+  animation: wfSlowSpin 18s linear infinite;
+}
+
+.wf-anim-reticle-inner {
+  animation: wfSlowSpinReverse 26s linear infinite;
+}
+
+.wf-anim-glint-star {
+  animation: wfCornerGlint 5.2s ease-in-out infinite;
+}
+
+.wf-anim-glint-aura {
+  animation: wfCornerAura 5.2s ease-in-out infinite;
+}
+
+.wf-anim-bracket-dot {
+  animation: wfBracketBreath 4s ease-in-out infinite;
+}
+
+.wf-anim-orbit {
+  animation: wfSlowSpin 14s linear infinite;
+}
+
+@keyframes wfGradientSlide {
+  0% {
+    background-position: 0% 50%;
+  }
+  50% {
+    background-position: 100% 50%;
+  }
+  100% {
+    background-position: 0% 50%;
+  }
+}
+
+.wf-border-beam-conic {
+  background: conic-gradient(
+    from 0deg,
+    transparent 0deg,
+    transparent 270deg,
+    color-mix(in srgb, var(--wf-accent) 70%, transparent) 315deg,
+    var(--wf-accent) 345deg,
+    transparent 360deg
+  );
+  animation: wfSlowSpin 7.5s linear infinite;
+}
+
+.wf-border-duotone-flow {
+  background: linear-gradient(
+    125deg,
+    var(--wf-accent),
+    var(--wf-ink),
+    var(--wf-accent-hover),
+    var(--wf-accent)
+  );
+  background-size: 240% 240%;
+  animation: wfGradientSlide 7s ease-in-out infinite;
+}
+
+.wf-border-corner-arc {
+  background: conic-gradient(
+    from 25deg,
+    transparent 0deg,
+    var(--wf-accent) 36deg,
+    transparent 92deg,
+    transparent 180deg,
+    var(--wf-accent) 216deg,
+    transparent 272deg
+  );
+  animation: wfSlowSpin 11s linear infinite;
+}
+
+.wf-border-dual-pulse {
+  background: conic-gradient(
+    from 0deg,
+    transparent 0deg,
+    transparent 110deg,
+    var(--wf-accent) 145deg,
+    var(--wf-accent-text) 168deg,
+    transparent 185deg,
+    transparent 290deg,
+    var(--wf-accent) 325deg,
+    var(--wf-accent-text) 348deg,
+    transparent 360deg
+  );
+  animation: wfSlowSpin 8.1s linear infinite;
+}
+
+.wf-border-pearl-iridescent {
+  background: linear-gradient(
+    130deg,
+    var(--wf-accent),
+    #38bdf8,
+    var(--wf-ink),
+    #2dd4bf,
+    var(--wf-accent)
+  );
+  background-size: 260% 260%;
+  animation: wfGradientSlide 9.5s ease-in-out infinite;
+}
+
+@keyframes wfHaloBreath {
+  0%,
+  100% {
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--wf-accent) 26%, transparent),
+      0 4px 14px -4px color-mix(in srgb, var(--wf-accent) 14%, transparent);
+  }
+  50% {
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--wf-accent) 62%, transparent),
+      0 6px 24px -2px color-mix(in srgb, var(--wf-accent) 28%, transparent);
+  }
+}
+
+.wf-border-breathing-halo {
+  animation: wfHaloBreath 6s ease-in-out infinite;
+}
+
+@keyframes wfRailSweep {
+  0% {
+    transform: translateX(-35%);
+  }
+  50% {
+    transform: translateX(35%);
+  }
+  100% {
+    transform: translateX(-35%);
+  }
+}
+
+.wf-border-rail-beam {
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    color-mix(in srgb, var(--wf-accent) 65%, transparent) 38%,
+    var(--wf-accent-text) 50%,
+    color-mix(in srgb, var(--wf-accent) 65%, transparent) 62%,
+    transparent 100%
+  );
+  animation: wfRailSweep 7.5s ease-in-out infinite;
+}
+
+.wf-border-comet-streak {
+  background: conic-gradient(
+    from 0deg,
+    transparent 0deg,
+    transparent 308deg,
+    color-mix(in srgb, var(--wf-accent) 35%, transparent) 326deg,
+    var(--wf-accent) 346deg,
+    var(--wf-accent-text) 355deg,
+    transparent 360deg
+  );
+  animation: wfSlowSpin 9s cubic-bezier(0.45, 0.08, 0.55, 0.92) infinite;
+}
+
+.wf-border-double-outer {
+  background: linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--wf-accent) 65%, var(--wf-border)),
+    color-mix(in srgb, var(--wf-ink) 45%, var(--wf-border)),
+    color-mix(in srgb, var(--wf-accent) 65%, var(--wf-border))
+  );
+  background-size: 220% 220%;
+  animation: wfGradientSlide 10s ease-in-out infinite;
+}
+
+.wf-border-double-inner {
+  background: linear-gradient(
+    315deg,
+    color-mix(in srgb, var(--wf-accent) 35%, transparent),
+    transparent 42%,
+    transparent 58%,
+    color-mix(in srgb, var(--wf-accent) 35%, transparent)
+  );
+  background-size: 200% 200%;
+  animation: wfGradientSlide 10s ease-in-out infinite reverse;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .wf-anim-beacon-ring,
+  .wf-anim-beacon-ring-delay,
+  .wf-anim-reticle-outer,
+  .wf-anim-reticle-inner,
+  .wf-anim-glint-star,
+  .wf-anim-glint-aura,
+  .wf-anim-bracket-dot,
+  .wf-anim-orbit,
+  .wf-border-beam-conic,
+  .wf-border-duotone-flow,
+  .wf-border-corner-arc,
+  .wf-border-dual-pulse,
+  .wf-border-pearl-iridescent,
+  .wf-border-breathing-halo,
+  .wf-border-rail-beam,
+  .wf-border-comet-streak,
+  .wf-border-double-outer,
+  .wf-border-double-inner {
+    animation: none;
+  }
+}

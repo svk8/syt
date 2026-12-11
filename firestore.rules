@@ -91,7 +91,7 @@ service cloud.firestore {
     }
 
     function isValidVerification(v) {
-      return v in ['confirmed', 'hypothesis', 'needs_update', 'missing'];
+      return v in ['confirmed', 'agreement', 'hypothesis', 'needs_update', 'missing'];
     }
 
     function isValidDay(d) {
@@ -212,13 +212,15 @@ service cloud.firestore {
           'verificationStatus', 'visibilityScope', 'source', 'createdAt', 'updatedAt'
         ]) &&
         data.keys().hasOnly([
-          'ownerId', 'name', 'portfolioCategory', 'priority', 'status',
+          'ownerId', 'code', 'name', 'portfolioCategory', 'priority', 'status',
           'purpose', 'expectedOutcome', 'currentState', 'nearestResult',
-          'nextStep', 'blockers', 'partnerIds', 'risks', 'economicsSummary',
+          'nextStep', 'criticalPath', 'blockers', 'partnerIds', 'sharedResourceIds',
+          'risks', 'economicsSummary', 'modelOptions', 'corporateEntities',
           'publicConstraints', 'verificationStatus', 'visibilityScope',
           'pilotConfig', 'source', 'createdAt', 'updatedAt'
         ]) &&
         data.ownerId == userId &&
+        isOptStr(data, 'code', 16) &&
         isStr(data.name, 1, 180) &&
         data.portfolioCategory in ['strategic', 'operating', 'pilot', 'personal'] &&
         data.priority is number &&
@@ -228,10 +230,14 @@ service cloud.firestore {
         isStr(data.currentState, 0, 1000) &&
         isStr(data.nearestResult, 0, 600) &&
         isStr(data.nextStep, 0, 600) &&
+        isOptStr(data, 'criticalPath', 600) &&
         isBoundedStringList(data.blockers, 30) &&
         isBoundedStringList(data.partnerIds, 30) &&
+        (!('sharedResourceIds' in data) || isBoundedStringList(data.sharedResourceIds, 20)) &&
         isBoundedMapList(data.risks, 30) &&
         isBoundedMapList(data.economicsSummary, 30) &&
+        (!('modelOptions' in data) || isBoundedMapList(data.modelOptions, 10)) &&
+        (!('corporateEntities' in data) || isBoundedMapList(data.corporateEntities, 15)) &&
         (!('publicConstraints' in data) || isBoundedStringList(data.publicConstraints, 20)) &&
         isValidVerification(data.verificationStatus) &&
         data.visibilityScope in ['private', 'business'] &&
@@ -241,12 +247,24 @@ service cloud.firestore {
 
     function isValidStage(data, userId) {
       return data.keys().hasAll(['ownerId', 'projectId', 'title', 'status', 'order', 'createdAt', 'updatedAt']) &&
-        data.keys().hasOnly(['ownerId', 'projectId', 'title', 'status', 'order', 'verifiedResult', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly([
+          'ownerId', 'projectId', 'code', 'title', 'description', 'status', 'order',
+          'ownerName', 'expectedArtifact', 'isCriticalPath', 'sharedResourceIds',
+          'dependsOnCodes', 'verificationStatus', 'verifiedResult', 'createdAt', 'updatedAt'
+        ]) &&
         data.ownerId == userId &&
         isValidId(data.projectId) &&
+        isOptStr(data, 'code', 24) &&
         isStr(data.title, 1, 240) &&
+        isOptStr(data, 'description', 1000) &&
         data.status in ['pending', 'in_progress', 'done', 'blocked'] &&
         data.order is number &&
+        isOptStr(data, 'ownerName', 120) &&
+        isOptStr(data, 'expectedArtifact', 500) &&
+        isOptBool(data, 'isCriticalPath') &&
+        (!('sharedResourceIds' in data) || isBoundedStringList(data.sharedResourceIds, 20)) &&
+        (!('dependsOnCodes' in data) || isBoundedStringList(data.dependsOnCodes, 20)) &&
+        (!('verificationStatus' in data) || isValidVerification(data.verificationStatus)) &&
         isOptStr(data, 'verifiedResult', 600);
     }
 
@@ -257,16 +275,17 @@ service cloud.firestore {
           'verificationStatus', 'history', 'createdAt', 'updatedAt'
         ]) &&
         data.keys().hasOnly([
-          'ownerId', 'externalId', 'title', 'description', 'nextStep',
+          'ownerId', 'externalId', 'directionCode', 'title', 'description', 'nextStep',
           'status', 'projectId', 'stageId', 'assigneeId', 'creatorId',
-          'isFocus', 'isMainResult', 'isPersonal', 'isNonUrgent',
-          'originalDeadline', 'plannedPeriod', 'plannedDay',
+          'isFocus', 'isMainResult', 'isPersonal', 'isNonUrgent', 'isClarificationTask',
+          'originalDeadline', 'updatedAtLabel', 'plannedPeriod', 'plannedDay',
           'actualCompletedAt', 'completionResult', 'waitingOn',
-          'delayReason', 'expectedArtifact', 'subtasks', 'dependencies',
-          'source', 'verificationStatus', 'history', 'createdAt', 'updatedAt'
+          'delayReason', 'expectedArtifact', 'expectedEffect', 'sharedResourceIds',
+          'subtasks', 'dependencies', 'source', 'verificationStatus', 'history', 'createdAt', 'updatedAt'
         ]) &&
         data.ownerId == userId &&
         isOptStr(data, 'externalId', 128) &&
+        isOptStr(data, 'directionCode', 24) &&
         isStr(data.title, 1, 300) &&
         isOptStr(data, 'description', 2000) &&
         isOptStr(data, 'nextStep', 600) &&
@@ -279,7 +298,9 @@ service cloud.firestore {
         isOptBool(data, 'isMainResult') &&
         isOptBool(data, 'isPersonal') &&
         isOptBool(data, 'isNonUrgent') &&
+        isOptBool(data, 'isClarificationTask') &&
         isOptStr(data, 'originalDeadline', 32) &&
+        isOptStr(data, 'updatedAtLabel', 40) &&
         data.plannedPeriod in ['today', 'this_week', 'next_week', 'unscheduled'] &&
         (!('plannedDay' in data) || data.plannedDay == null || isValidDay(data.plannedDay)) &&
         isOptStr(data, 'actualCompletedAt', 40) &&
@@ -287,6 +308,8 @@ service cloud.firestore {
         isOptStr(data, 'waitingOn', 200) &&
         isOptStr(data, 'delayReason', 500) &&
         isOptStr(data, 'expectedArtifact', 500) &&
+        isOptStr(data, 'expectedEffect', 500) &&
+        (!('sharedResourceIds' in data) || isBoundedStringList(data.sharedResourceIds, 20)) &&
         isBoundedMapList(data.subtasks, 50) &&
         isBoundedStringList(data.dependencies, 30) &&
         isValidSource(data.source) &&
@@ -564,9 +587,10 @@ service cloud.firestore {
           isValidProject(incoming(), userId) &&
           hasUpdateTimestamps(incoming()) &&
           incoming().diff(existing()).affectedKeys().hasOnly([
-            'name', 'portfolioCategory', 'priority', 'status',
+            'code', 'name', 'portfolioCategory', 'priority', 'status',
             'purpose', 'expectedOutcome', 'currentState', 'nearestResult',
-            'nextStep', 'blockers', 'partnerIds', 'risks', 'economicsSummary',
+            'nextStep', 'criticalPath', 'blockers', 'partnerIds', 'sharedResourceIds',
+            'risks', 'economicsSummary', 'modelOptions', 'corporateEntities',
             'publicConstraints', 'verificationStatus', 'visibilityScope',
             'pilotConfig', 'updatedAt'
           ]) &&
@@ -587,7 +611,11 @@ service cloud.firestore {
           isOwner(userId) &&
           isValidStage(incoming(), userId) &&
           hasUpdateTimestamps(incoming()) &&
-          incoming().diff(existing()).affectedKeys().hasOnly(['title', 'status', 'order', 'verifiedResult', 'updatedAt']) &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'code', 'title', 'description', 'status', 'order', 'ownerName',
+            'expectedArtifact', 'isCriticalPath', 'sharedResourceIds',
+            'dependsOnCodes', 'verificationStatus', 'verifiedResult', 'updatedAt'
+          ]) &&
           hasWorkspaceParent(userId) &&
           hasProjectRef(userId, incoming().projectId);
         allow delete: if isValidId(userId) && isValidId(stageId) && isOwner(userId);
@@ -608,11 +636,11 @@ service cloud.firestore {
           isValidTask(incoming(), userId) &&
           hasUpdateTimestamps(incoming()) &&
           incoming().diff(existing()).affectedKeys().hasOnly([
-            'title', 'description', 'nextStep', 'status', 'projectId', 'stageId',
-            'assigneeId', 'isFocus', 'isMainResult', 'isPersonal', 'isNonUrgent',
-            'originalDeadline', 'plannedPeriod', 'plannedDay', 'actualCompletedAt',
-            'completionResult', 'waitingOn', 'delayReason', 'expectedArtifact',
-            'subtasks', 'dependencies', 'verificationStatus', 'history', 'updatedAt'
+            'directionCode', 'title', 'description', 'nextStep', 'status', 'projectId', 'stageId',
+            'assigneeId', 'isFocus', 'isMainResult', 'isPersonal', 'isNonUrgent', 'isClarificationTask',
+            'originalDeadline', 'updatedAtLabel', 'plannedPeriod', 'plannedDay', 'actualCompletedAt',
+            'completionResult', 'waitingOn', 'delayReason', 'expectedArtifact', 'expectedEffect',
+            'sharedResourceIds', 'subtasks', 'dependencies', 'verificationStatus', 'history', 'updatedAt'
           ]) &&
           hasWorkspaceParent(userId) &&
           hasProjectRef(userId, ('projectId' in incoming()) ? incoming().projectId : null);

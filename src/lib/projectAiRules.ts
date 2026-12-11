@@ -8,11 +8,34 @@ import { clampStr, FIELD_LIMITS } from './firestoreValidation.js';
 
 export type ProjectAiMode = 'create' | 'edit';
 
+export type ProjectAiAction = 'propose' | 'chat' | 'assemble' | 'refine' | 'speak';
+
+export type ProjectAiWorkflowStep = 'discuss' | 'review' | 'confirm';
+
 export type ProjectAiRiskLevel = 'low' | 'medium' | 'orange' | 'high';
 
 export interface ProjectAiClarificationAnswer {
   question: string;
   answer: string;
+}
+
+export interface ProjectAiChatMessage {
+  role: 'user' | 'assistant';
+  text: string;
+  source?: 'voice' | 'text';
+}
+
+export interface ProjectAiVoiceAudio {
+  dataBase64: string;
+  mimeType: string;
+}
+
+export interface ProjectAiAgreedBrief {
+  titleHint: string;
+  goal: string;
+  horizon: string;
+  constraints: string[];
+  nextMove: string;
 }
 
 export interface ProjectAiPortfolioContextItem {
@@ -53,15 +76,6 @@ export interface ProjectAiCurrentProjectSnapshot {
   decisions: { title: string; rationale: string }[];
 }
 
-export interface ProjectAiRequest {
-  mode: ProjectAiMode;
-  brief: string;
-  draft?: ProjectAiDraftInput;
-  project?: ProjectAiCurrentProjectSnapshot;
-  portfolioContext?: ProjectAiPortfolioContextItem[];
-  clarifications?: ProjectAiClarificationAnswer[];
-}
-
 export interface ProjectAiProposal {
   analysisSummary: string;
   name: string;
@@ -79,6 +93,45 @@ export interface ProjectAiProposal {
   firstTasks: string[];
   blindSpots: string[];
   clarifyingQuestions: string[];
+}
+
+export interface ProjectAiRequest {
+  action?: 'propose' | 'chat' | 'assemble' | 'refine';
+  mode: ProjectAiMode;
+  brief: string;
+  draft?: ProjectAiDraftInput;
+  project?: ProjectAiCurrentProjectSnapshot;
+  portfolioContext?: ProjectAiPortfolioContextItem[];
+  clarifications?: ProjectAiClarificationAnswer[];
+  messages?: ProjectAiChatMessage[];
+  agreedBrief?: ProjectAiAgreedBrief;
+  audio?: ProjectAiVoiceAudio;
+  currentProposal?: ProjectAiProposal;
+  speakReply?: boolean;
+  voiceName?: string;
+}
+
+export interface ProjectAiChatResult {
+  transcript?: string;
+  assistantReply: string;
+  agreedBrief: ProjectAiAgreedBrief;
+  openQuestions: string[];
+  readyToAssemble: boolean;
+  replyAudioBase64?: string;
+  replyAudioMimeType?: string;
+}
+
+export interface ProjectAiRefineResult {
+  transcript?: string;
+  assistantReply: string;
+  proposal: ProjectAiProposal;
+  replyAudioBase64?: string;
+  replyAudioMimeType?: string;
+}
+
+export interface ProjectAiSpeakRequest {
+  text: string;
+  voiceName?: string;
 }
 
 export type ProjectDiffFieldKey =
@@ -102,6 +155,20 @@ export interface ProjectFieldDiffItem {
 const VALID_CATEGORIES = new Set<PortfolioCategory>(['strategic', 'operating', 'pilot', 'personal']);
 const VALID_STATUSES = new Set<ProjectStatus>(['active', 'waiting', 'pilot', 'completed', 'later']);
 const VALID_RISK_LEVELS = new Set<ProjectAiRiskLevel>(['low', 'medium', 'orange', 'high']);
+const VALID_ACTIONS = new Set(['propose', 'chat', 'assemble', 'refine']);
+const VALID_AUDIO_MIMES = new Set([
+  'audio/webm',
+  'audio/mp4',
+  'audio/ogg',
+  'audio/mpeg',
+  'audio/mp3',
+  'audio/wav',
+  'audio/x-wav',
+  'audio/aac',
+]);
+const VALID_VOICE_NAMES = new Set(['Kore', 'Puck', 'Charon', 'Fenrir', 'Zephyr']);
+
+const MAX_AUDIO_BASE64_LENGTH = 3_500_000;
 
 export function normalizePortfolioCategory(
   val: unknown,
@@ -130,6 +197,13 @@ export function normalizeRiskLevel(
     : fallback;
 }
 
+export function normalizeAudioMimeType(rawMime: unknown): string | null {
+  if (typeof rawMime !== 'string') return null;
+  const base = rawMime.split(';')[0]?.trim().toLowerCase();
+  if (!base || !VALID_AUDIO_MIMES.has(base)) return null;
+  return base === 'audio/x-wav' ? 'audio/wav' : base;
+}
+
 function dedupeCleanStrings(items: unknown, maxItems: number, maxLen: number): string[] {
   if (!Array.isArray(items)) return [];
   const seen = new Set<string>();
@@ -147,6 +221,49 @@ function dedupeCleanStrings(items: unknown, maxItems: number, maxLen: number): s
   return out;
 }
 
+function parseOptionalAudio(rawAudio: unknown):
+  | { ok: true; audio?: ProjectAiVoiceAudio }
+  | { ok: false; error: string } {
+  if (rawAudio === undefined || rawAudio === null) {
+    return { ok: true, audio: undefined };
+  }
+  if (typeof rawAudio !== 'object') {
+    return { ok: false, error: 'Некорректный формат аудиозаписи' };
+  }
+  const rec = rawAudio as Record<string, unknown>;
+  const mimeType = normalizeAudioMimeType(rec.mimeType);
+  if (!mimeType) {
+    return { ok: false, error: 'Неподдерживаемый формат аудиозаписи' };
+  }
+  const rawData = typeof rec.dataBase64 === 'string' ? rec.dataBase64.trim() : '';
+  if (!rawData) {
+    return { ok: false, error: 'Голосовая запись пустая' };
+  }
+  if (rawData.length > MAX_AUDIO_BASE64_LENGTH) {
+    return { ok: false, error: 'Голосовая запись слишком длинная (сократите до ~1–2 минут)' };
+  }
+  return {
+    ok: true,
+    audio: {
+      dataBase64: rawData,
+      mimeType,
+    },
+  };
+}
+
+export function sanitizeAgreedBrief(raw: unknown): ProjectAiAgreedBrief {
+  const obj = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
+  const strField = (k: string, maxLen: number) =>
+    typeof obj[k] === 'string' ? clampStr(obj[k].trim().replace(/\s+/g, ' '), maxLen) : '';
+  return {
+    titleHint: strField('titleHint', FIELD_LIMITS.projectNameMax),
+    goal: strField('goal', 500),
+    horizon: strField('horizon', 240),
+    constraints: dedupeCleanStrings(obj.constraints, 5, 220),
+    nextMove: strField('nextMove', 300),
+  };
+}
+
 export function validateProjectAiRequest(
   raw: unknown
 ): { ok: true; data: ProjectAiRequest } | { ok: false; error: string } {
@@ -154,9 +271,20 @@ export function validateProjectAiRequest(
     return { ok: false, error: 'Некорректное тело запроса' };
   }
   const body = raw as Record<string, unknown>;
+  const actionRaw = typeof body.action === 'string' ? body.action : 'propose';
+  if (!VALID_ACTIONS.has(actionRaw)) {
+    return { ok: false, error: 'Неизвестное действие AI-архитектора' };
+  }
+  const action = actionRaw as 'propose' | 'chat' | 'assemble' | 'refine';
+
   const mode = body.mode;
   if (mode !== 'create' && mode !== 'edit') {
     return { ok: false, error: 'Режим запроса должен быть create или edit' };
+  }
+
+  const audioCheck = parseOptionalAudio(body.audio);
+  if (!audioCheck.ok) {
+    return { ok: false, error: audioCheck.error };
   }
 
   const rawBrief = typeof body.brief === 'string' ? body.brief.trim() : '';
@@ -164,12 +292,53 @@ export function validateProjectAiRequest(
     body.draft && typeof body.draft === 'object' ? (body.draft as Record<string, unknown>) : undefined;
   const draftName = draftObj && typeof draftObj.name === 'string' ? draftObj.name.trim() : '';
 
-  if (mode === 'create' && !rawBrief && !draftName) {
-    return { ok: false, error: 'Опишите идею или цель проекта перед анализом' };
+  const messages: ProjectAiChatMessage[] = Array.isArray(body.messages)
+    ? body.messages
+        .filter((m): m is Record<string, unknown> => Boolean(m && typeof m === 'object'))
+        .slice(-24)
+        .map((m) => ({
+          role: (m.role === 'assistant' ? 'assistant' : 'user') as 'user' | 'assistant',
+          text: typeof m.text === 'string' ? clampStr(m.text.trim(), 1600) : '',
+          source: (m.source === 'voice' ? 'voice' : 'text') as 'voice' | 'text',
+        }))
+        .filter((m) => m.text.length > 0)
+    : [];
+
+  const agreedBrief =
+    body.agreedBrief && typeof body.agreedBrief === 'object'
+      ? sanitizeAgreedBrief(body.agreedBrief)
+      : undefined;
+
+  if (action === 'propose') {
+    if (mode === 'create' && !rawBrief && !draftName) {
+      return { ok: false, error: 'Опишите идею или цель проекта перед анализом' };
+    }
+    if (mode === 'edit' && !rawBrief) {
+      return { ok: false, error: 'Укажите, что именно нужно продумать или изменить в проекте' };
+    }
+  } else if (action === 'chat') {
+    if (!rawBrief && !audioCheck.audio && messages.length === 0 && !(mode === 'create' && draftName)) {
+      return { ok: false, error: 'Скажите или напишите, что вы хотите обсудить по проекту' };
+    }
+  } else if (action === 'assemble') {
+    const hasBrief =
+      Boolean(rawBrief) ||
+      messages.length > 0 ||
+      Boolean(agreedBrief?.goal) ||
+      Boolean(agreedBrief?.titleHint) ||
+      Boolean(mode === 'create' && draftName);
+    if (!hasBrief) {
+      return { ok: false, error: 'Сначала обсудите идею проекта хотя бы в одной реплике' };
+    }
+  } else if (action === 'refine') {
+    if (!rawBrief && !audioCheck.audio) {
+      return { ok: false, error: 'Скажите или напишите, что именно нужно скорректировать в плане' };
+    }
+    if (!body.currentProposal || typeof body.currentProposal !== 'object') {
+      return { ok: false, error: 'Сначала сформируйте план проекта перед его корректировкой' };
+    }
   }
-  if (mode === 'edit' && !rawBrief) {
-    return { ok: false, error: 'Укажите, что именно нужно продумать или изменить в проекте' };
-  }
+
   if (mode === 'edit' && (!body.project || typeof body.project !== 'object')) {
     return { ok: false, error: 'Не передана карточка проекта для доработки' };
   }
@@ -339,15 +508,52 @@ export function validateProjectAiRequest(
         .filter((c) => c.question.length > 0 && c.answer.length > 0)
     : [];
 
+  const currentProposal =
+    body.currentProposal && typeof body.currentProposal === 'object'
+      ? sanitizeProjectAiProposal(body.currentProposal)
+      : undefined;
+
+  const voiceRaw = typeof body.voiceName === 'string' ? body.voiceName.trim() : 'Kore';
+  const voiceName = VALID_VOICE_NAMES.has(voiceRaw) ? voiceRaw : 'Kore';
+
   return {
     ok: true,
     data: {
+      action,
       mode,
       brief: clampStr(rawBrief, 2500),
       draft,
       project,
       portfolioContext,
       clarifications,
+      messages: messages.length > 0 ? messages : undefined,
+      agreedBrief,
+      audio: audioCheck.audio,
+      currentProposal,
+      speakReply: Boolean(body.speakReply),
+      voiceName,
+    },
+  };
+}
+
+export function validateProjectAiSpeakRequest(
+  raw: unknown
+): { ok: true; data: ProjectAiSpeakRequest } | { ok: false; error: string } {
+  if (!raw || typeof raw !== 'object') {
+    return { ok: false, error: 'Некорректное тело запроса озвучки' };
+  }
+  const body = raw as Record<string, unknown>;
+  const rawText = typeof body.text === 'string' ? body.text.trim() : '';
+  if (!rawText) {
+    return { ok: false, error: 'Нет текста для озвучки' };
+  }
+  const voiceRaw = typeof body.voiceName === 'string' ? body.voiceName.trim() : 'Kore';
+  const voiceName = VALID_VOICE_NAMES.has(voiceRaw) ? voiceRaw : 'Kore';
+  return {
+    ok: true,
+    data: {
+      text: clampStr(rawText.replace(/\s+/g, ' '), 1200),
+      voiceName,
     },
   };
 }
@@ -419,6 +625,48 @@ export function sanitizeProjectAiProposal(
     firstTasks: dedupeCleanStrings(obj.firstTasks, 5, FIELD_LIMITS.taskTitleMax),
     blindSpots: dedupeCleanStrings(obj.blindSpots, 4, 280),
     clarifyingQuestions: dedupeCleanStrings(obj.clarifyingQuestions, 3, 240),
+  };
+}
+
+export function sanitizeProjectAiChatResult(
+  raw: unknown,
+  fallbackBrief?: ProjectAiAgreedBrief,
+  transcript?: string
+): ProjectAiChatResult {
+  const obj = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
+  const rawBrief =
+    obj.agreedBrief && typeof obj.agreedBrief === 'object' ? obj.agreedBrief : fallbackBrief;
+  const agreedBrief = sanitizeAgreedBrief(rawBrief);
+  const replyRaw =
+    typeof obj.assistantReply === 'string' && obj.assistantReply.trim().length > 0
+      ? obj.assistantReply.trim()
+      : 'Понял вводные. Что ещё важно учесть по срокам, бюджету или ожидаемому результату?';
+
+  return {
+    ...(transcript ? { transcript: clampStr(transcript.trim(), 2500) } : {}),
+    assistantReply: clampStr(replyRaw, 1600),
+    agreedBrief,
+    openQuestions: dedupeCleanStrings(obj.openQuestions, 3, 200),
+    readyToAssemble: Boolean(obj.readyToAssemble),
+  };
+}
+
+export function sanitizeProjectAiRefineResult(
+  raw: unknown,
+  fallbackProposal?: Partial<ProjectAiProposal>,
+  transcript?: string
+): ProjectAiRefineResult {
+  const obj = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
+  const proposal = sanitizeProjectAiProposal(obj.proposal ?? obj, fallbackProposal);
+  const replyRaw =
+    typeof obj.assistantReply === 'string' && obj.assistantReply.trim().length > 0
+      ? obj.assistantReply.trim()
+      : 'Внёс запрошенную корректировку в план проекта.';
+
+  return {
+    ...(transcript ? { transcript: clampStr(transcript.trim(), 2500) } : {}),
+    assistantReply: clampStr(replyRaw, 1200),
+    proposal,
   };
 }
 

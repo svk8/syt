@@ -18,7 +18,9 @@ import {
 } from '../lib/dateUtils';
 import { isSafeHttpUrl } from '../lib/icalParser';
 import { EVENT_TYPE_CONFIG, getEventActionLink } from '../lib/eventRules';
+import { MainCardBorderStyle } from '../lib/palettes';
 import { getWeeklyReviewState } from '../lib/plannerRules';
+import { MainCardFrame } from './MainCardFrame';
 import {
   EventType,
   IntegrationState,
@@ -45,8 +47,9 @@ interface TodayViewProps {
   onSelectMeeting: (meeting: Meeting) => void;
   onOpenWaiting: () => void;
   onOpenPersonal: () => void;
-  onOpenWeeklyReview: (mode?: 'review' | 'plan', offset?: number) => void;
+  onOpenWeeklyReview: (mode?: 'review' | 'plan' | 'smart', offset?: number) => void;
   onOpenVoiceCapture: () => void;
+  mainCardBorderStyle?: MainCardBorderStyle;
   onAddMeeting?: (input: {
     title: string;
     dayKey: WeekDayKey;
@@ -78,6 +81,7 @@ export const TodayView: React.FC<TodayViewProps> = ({
   onOpenPersonal,
   onOpenWeeklyReview,
   onOpenVoiceCapture,
+  mainCardBorderStyle = 'dual-pulse',
 }) => {
   const [showAddTask, setShowAddTask] = React.useState(false);
   const [newTaskTitle, setNewTaskTitle] = React.useState('');
@@ -170,14 +174,9 @@ export const TodayView: React.FC<TodayViewProps> = ({
     <div className="space-y-5">
       {/* Compact Top Greeting & Dynamic Review / Plan Actions */}
       <div className="flex flex-col sm:flex-row sm:items-baseline sm:justify-between gap-2">
-        <div className="flex flex-wrap items-baseline gap-2">
-          <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-[var(--wf-ink)]">
-            Главное на сегодня
-          </h1>
-          <span className="text-xs sm:text-sm font-medium text-[var(--wf-muted)]">
-            {todayHeader}
-          </span>
-        </div>
+        <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-[var(--wf-ink)]">
+          {todayHeader} — главное
+        </h1>
 
         <div className="flex flex-row items-center gap-2 overflow-x-auto no-scrollbar whitespace-nowrap shrink-0">
           <button
@@ -245,17 +244,20 @@ export const TodayView: React.FC<TodayViewProps> = ({
         {/* Left Column: Main Result + Focus + Planned */}
         <div className="lg:col-span-7 space-y-5">
           {/* Main Result of the Day */}
-          <section
-            aria-labelledby="main-result-heading"
-            className="bg-[var(--wf-surface)] border border-[var(--wf-border)] rounded-2xl p-4 sm:p-5"
+          <MainCardFrame
+            borderStyle={mainCardBorderStyle}
+            ariaLabelledBy="main-result-heading"
+            innerClassName="p-4 sm:p-5"
           >
             <div className="flex items-center justify-between gap-2 mb-2">
-              <h2 id="main-result-heading" className="text-xs font-semibold text-[var(--wf-accent-text)]">
+              <h2 id="main-result-heading" className="text-sm font-bold text-[var(--wf-accent-text)]">
                 Главное сегодня
               </h2>
               {mainResultTask && (
-                <span className="text-xs text-[var(--wf-muted)]">
+                <span className="text-xs text-[var(--wf-muted)] tabular-nums">
                   {getProjectName(mainResultTask.projectId)}
+                  {mainResultTask.directionCode ? ` · ${mainResultTask.directionCode}` : ''}
+                  {mainResultTask.externalId ? ` · ${mainResultTask.externalId}` : ''}
                 </span>
               )}
             </div>
@@ -315,7 +317,7 @@ export const TodayView: React.FC<TodayViewProps> = ({
                 </button>
               </div>
             )}
-          </section>
+          </MainCardFrame>
 
           {/* Focus (up to 3) */}
           {focusTasks.length > 0 && (
@@ -353,6 +355,8 @@ export const TodayView: React.FC<TodayViewProps> = ({
                       </p>
                       <p className="text-xs text-[var(--wf-muted)] mt-1 tabular-nums">
                         {getProjectName(task.projectId)}
+                        {task.directionCode ? ` · ${task.directionCode}` : ''}
+                        {task.externalId ? ` · ${task.externalId}` : ''}
                         {task.status === 'waiting' && task.waitingOn ? ` · Жду: ${task.waitingOn}` : ''}
                         {task.originalDeadline ? ` · Дедлайн ${task.originalDeadline}` : ''}
                       </p>
@@ -438,7 +442,10 @@ export const TodayView: React.FC<TodayViewProps> = ({
                     <div className="min-w-0">
                       <p className="text-sm font-medium text-[var(--wf-ink)] truncate">{task.title}</p>
                       <p className="text-xs text-[var(--wf-muted)] mt-0.5 tabular-nums">
-                        {getProjectName(task.projectId)} · {getAssigneeName(task.assigneeId)}
+                        {getProjectName(task.projectId)}
+                        {task.directionCode ? ` · ${task.directionCode}` : ''}
+                        {task.externalId ? ` · ${task.externalId}` : ''}
+                        {` · ${getAssigneeName(task.assigneeId)}`}
                       </p>
                     </div>
                     <ArrowRight className="w-4 h-4 text-[var(--wf-muted)] shrink-0" />

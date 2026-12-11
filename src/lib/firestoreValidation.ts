@@ -267,6 +267,7 @@ export function toGoalPayload(uid: string, goal: Goal) {
 export function toProjectPayload(uid: string, p: Project) {
   return stripUndefined({
     ownerId: uid,
+    code: p.code ? clampStr(p.code, 16) : undefined,
     name: clampStr(p.name, FIELD_LIMITS.projectNameMax),
     portfolioCategory: p.portfolioCategory,
     priority: Number.isFinite(p.priority) ? p.priority : 1,
@@ -276,10 +277,14 @@ export function toProjectPayload(uid: string, p: Project) {
     currentState: clampStr(p.currentState, FIELD_LIMITS.projectTextMax),
     nearestResult: clampStr(p.nearestResult, FIELD_LIMITS.projectShortMax),
     nextStep: clampStr(p.nextStep, FIELD_LIMITS.projectShortMax),
+    criticalPath: p.criticalPath ? clampStr(p.criticalPath, FIELD_LIMITS.projectShortMax) : undefined,
     blockers: p.blockers.slice(0, FIELD_LIMITS.arraySmallMax),
     partnerIds: p.partnerIds.slice(0, FIELD_LIMITS.arraySmallMax),
+    sharedResourceIds: p.sharedResourceIds ? p.sharedResourceIds.slice(0, 20) : undefined,
     risks: p.risks.slice(0, FIELD_LIMITS.arraySmallMax),
     economicsSummary: p.economicsSummary.slice(0, FIELD_LIMITS.arraySmallMax),
+    modelOptions: p.modelOptions ? p.modelOptions.slice(0, 10) : undefined,
+    corporateEntities: p.corporateEntities ? p.corporateEntities.slice(0, 15) : undefined,
     publicConstraints: p.publicConstraints ? p.publicConstraints.slice(0, 20) : undefined,
     verificationStatus: p.verificationStatus,
     visibilityScope: p.visibilityScope,
@@ -292,9 +297,17 @@ export function toStagePayload(uid: string, s: ProjectStage) {
   return stripUndefined({
     ownerId: uid,
     projectId: s.projectId,
+    code: s.code ? clampStr(s.code, 24) : undefined,
     title: clampStr(s.title, FIELD_LIMITS.stageTitleMax),
+    description: s.description ? clampStr(s.description, FIELD_LIMITS.projectTextMax) : undefined,
     status: s.status,
     order: Number.isFinite(s.order) ? s.order : 1,
+    ownerName: s.ownerName ? clampStr(s.ownerName, FIELD_LIMITS.userNameMax) : undefined,
+    expectedArtifact: s.expectedArtifact ? clampStr(s.expectedArtifact, FIELD_LIMITS.taskNoteMax) : undefined,
+    isCriticalPath: s.isCriticalPath,
+    sharedResourceIds: s.sharedResourceIds ? s.sharedResourceIds.slice(0, 20) : undefined,
+    dependsOnCodes: s.dependsOnCodes ? s.dependsOnCodes.slice(0, 20) : undefined,
+    verificationStatus: s.verificationStatus,
     verifiedResult: s.verifiedResult ? clampStr(s.verifiedResult, FIELD_LIMITS.projectShortMax) : undefined,
   });
 }
@@ -303,6 +316,7 @@ export function toTaskPayload(uid: string, t: Task) {
   return stripUndefined({
     ownerId: uid,
     externalId: t.externalId ? clampStr(t.externalId, FIELD_LIMITS.idMax) : undefined,
+    directionCode: t.directionCode ? clampStr(t.directionCode, 24) : undefined,
     title: clampStr(t.title, FIELD_LIMITS.taskTitleMax),
     description: t.description !== undefined ? clampStr(t.description, FIELD_LIMITS.taskDescriptionMax) : undefined,
     nextStep: t.nextStep !== undefined ? clampStr(t.nextStep, FIELD_LIMITS.taskNextStepMax) : undefined,
@@ -315,7 +329,9 @@ export function toTaskPayload(uid: string, t: Task) {
     isMainResult: t.isMainResult,
     isPersonal: t.isPersonal,
     isNonUrgent: t.isNonUrgent,
+    isClarificationTask: t.isClarificationTask,
     originalDeadline: t.originalDeadline ? clampStr(t.originalDeadline, 32) : undefined,
+    updatedAtLabel: t.updatedAtLabel ? clampStr(t.updatedAtLabel, FIELD_LIMITS.dateLabelMax) : undefined,
     plannedPeriod: t.plannedPeriod,
     plannedDay: t.plannedDay ?? undefined,
     actualCompletedAt: t.actualCompletedAt ? clampStr(t.actualCompletedAt, FIELD_LIMITS.dateLabelMax) : undefined,
@@ -323,6 +339,8 @@ export function toTaskPayload(uid: string, t: Task) {
     waitingOn: t.waitingOn ? clampStr(t.waitingOn, FIELD_LIMITS.waitingOnMax) : undefined,
     delayReason: t.delayReason ? clampStr(t.delayReason, FIELD_LIMITS.taskNoteMax) : undefined,
     expectedArtifact: t.expectedArtifact ? clampStr(t.expectedArtifact, FIELD_LIMITS.taskNoteMax) : undefined,
+    expectedEffect: t.expectedEffect ? clampStr(t.expectedEffect, FIELD_LIMITS.taskNoteMax) : undefined,
+    sharedResourceIds: t.sharedResourceIds ? t.sharedResourceIds.slice(0, 20) : undefined,
     subtasks: t.subtasks.slice(0, FIELD_LIMITS.arrayMediumMax),
     dependencies: t.dependencies.slice(0, FIELD_LIMITS.arraySmallMax),
     source: t.source,
@@ -538,11 +556,12 @@ export function assertValidPayloadInvariant(
   }
   if (entityType === 'task') {
     const allowed = new Set([
-      'ownerId', 'externalId', 'title', 'description', 'nextStep', 'status',
+      'ownerId', 'externalId', 'directionCode', 'title', 'description', 'nextStep', 'status',
       'projectId', 'stageId', 'assigneeId', 'creatorId', 'isFocus', 'isMainResult',
-      'isPersonal', 'isNonUrgent', 'originalDeadline', 'plannedPeriod', 'plannedDay',
-      'actualCompletedAt', 'completionResult', 'waitingOn', 'delayReason',
-      'expectedArtifact', 'subtasks', 'dependencies', 'source', 'verificationStatus', 'history',
+      'isPersonal', 'isNonUrgent', 'isClarificationTask', 'originalDeadline', 'updatedAtLabel',
+      'plannedPeriod', 'plannedDay', 'actualCompletedAt', 'completionResult', 'waitingOn',
+      'delayReason', 'expectedArtifact', 'expectedEffect', 'sharedResourceIds',
+      'subtasks', 'dependencies', 'source', 'verificationStatus', 'history',
     ]);
     for (const k of Object.keys(payload)) {
       if (!allowed.has(k)) return { ok: false, reason: `PERMISSION_DENIED: Ghost field ${k}` };
