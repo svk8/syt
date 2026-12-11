@@ -93,6 +93,14 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
           <ArrowRight className="w-4 h-4" />
         </button>
 
+        <a
+          href="/?autostart=1&empty=1"
+          className="w-full min-h-[46px] px-4 py-3 rounded-xl border border-[var(--wf-border)] bg-[var(--wf-surface)] hover:bg-[var(--wf-surface-muted)] text-[var(--wf-ink)] font-semibold text-sm flex items-center justify-center gap-2 transition-colors text-center cursor-pointer"
+        >
+          <span>Открыть пустое приложение (тест / с нуля)</span>
+          <ArrowRight className="w-4 h-4 text-[var(--wf-muted)]" />
+        </a>
+
         <div className="pt-4 border-t border-[var(--wf-border)] space-y-3">
           <div className="flex items-center justify-between text-xs text-[var(--wf-muted)]">
             <span className="flex items-center gap-1.5">

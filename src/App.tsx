@@ -239,6 +239,10 @@ export default function App() {
     typeof window !== 'undefined' &&
     new URLSearchParams(window.location.search).get('autostart') === '1';
 
+  const isEmptyMode =
+    typeof window !== 'undefined' &&
+    new URLSearchParams(window.location.search).get('empty') === '1';
+
   const [authReady, setAuthReady] = useState<boolean>(isPreviewMode);
   const [firebaseUser, setFirebaseUser] = useState<FirebaseUser | null>(null);
   const [workspaceStatus, setWorkspaceStatus] = useState<'idle' | 'loading' | 'needs_setup' | 'ready'>(
@@ -249,14 +253,18 @@ export default function App() {
   const [state, setState] = useState<AppState>(() => {
     const currentDays = getCalendarWeekDaysForOffset(0);
     const nextDays = getCalendarWeekDaysForOffset(1);
+    const base = INITIAL_APP_STATE;
     return {
-      ...INITIAL_APP_STATE,
+      ...base,
+      projects: isEmptyMode ? [] : base.projects,
+      stages: isEmptyMode ? [] : base.stages,
+      tasks: isEmptyMode ? [] : base.tasks,
       isAuthenticated: isPreviewMode,
       integrations: isPreviewMode
-        ? hydrateLocalIntegrations(INITIAL_APP_STATE.integrations)
-        : INITIAL_APP_STATE.integrations,
+        ? hydrateLocalIntegrations(base.integrations)
+        : base.integrations,
       weeklyReview: {
-        ...INITIAL_APP_STATE.weeklyReview,
+        ...base.weeklyReview,
         weekLabel: getCalendarWeekLabel(currentDays),
         nextWeekLabel: getCalendarWeekLabel(nextDays),
       },
